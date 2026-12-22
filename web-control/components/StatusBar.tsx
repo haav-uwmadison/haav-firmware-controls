@@ -1,61 +1,72 @@
 import type { ReactNode } from "react";
 import { ExternalLink } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Dot, Kbd, toneText } from "@/components/Panel";
+import type { Tone } from "@/components/mission-view";
 import { cn } from "@/lib/utils";
 
-export type Tone = "ok" | "warn" | "danger" | "idle" | "neutral";
-export type ReadoutAction = { onClick: () => void; /** action shown in the label */ hint: string; shortcut?: string; disabled?: boolean; title?: string };
-export type Readout = { label: string; value: string; tone?: Tone; badge?: boolean; live?: boolean; /** when set, the readout is the control: it shows the state and clicking changes it */ action?: ReadoutAction };
+export type TileAction = { onClick: () => void; /** verb shown on the tile, for example "arm" */ hint: string; shortcut: string; disabled?: boolean; title?: string };
+/** One of the three things the operator watches and acts on: Armed, Output, Link. The tile is also its button. */
+export type Tile = { id: string; label: string; value: string; detail?: string; tone: Tone; /** tint the whole tile, not only the dot */ loud?: boolean; action: TileAction };
+export type Meta = { label: string; value: string; tone?: Tone };
 
-export const toneText: Record<Tone, string> = {
-  ok: "text-ok-foreground", warn: "text-warn-foreground", danger: "text-danger-foreground", idle: "text-muted-foreground", neutral: "text-foreground",
-};
-export const toneBadge: Record<Tone, string> = {
-  ok: "border-ok/40 bg-ok/15 text-ok-foreground",
-  warn: "border-warn/50 bg-warn/15 text-warn-foreground",
-  danger: "border-danger/60 bg-danger/20 text-danger-foreground",
-  idle: "border-border bg-panel-2 text-muted-foreground",
-  neutral: "border-border bg-panel-2 text-foreground",
+const loudTile: Partial<Record<Tone, string>> = {
+  danger: "border-danger/60 bg-danger/15",
+  warn: "border-warn/50 bg-warn/10",
+  ok: "border-ok/40 bg-ok/10",
 };
 
-type Props = { primary: Readout[]; secondary: Readout[]; actions: ReactNode };
+function TileView({ tile, readOnly }: { tile: Tile; readOnly: boolean }) {
+  const { action } = tile;
+  const surface = cn("flex min-w-0 flex-col gap-0.5 rounded-lg border text-left", readOnly ? "px-2 py-1" : "px-3 py-1.5", tile.loud ? loudTile[tile.tone] : "border-border bg-card");
+  const body = <>
+    <span className="flex items-center justify-between gap-3 text-[11px] text-muted-foreground">
+      <span>{tile.label}</span>
+      {!readOnly && <span className="flex items-center gap-1">{!action.disabled && <span>{action.hint}</span>}<Kbd>{action.shortcut}</Kbd></span>}
+    </span>
+    <span className={cn("flex items-center gap-2 leading-tight font-semibold", readOnly ? "text-[13px]" : "text-[17px]", toneText[tile.tone === "idle" ? "neutral" : tile.tone])} role="status" aria-live="polite">
+      <Dot tone={tile.tone} className="size-2" /><span className={cn(readOnly ? "line-clamp-2" : "truncate", tile.tone === "idle" && "text-foreground/70")}>{tile.value}</span>
+    </span>
+    {tile.detail && !readOnly && <span className="tabular truncate text-[11px] text-muted-foreground">{tile.detail}</span>}
+  </>;
+  if (readOnly) return <div data-testid={`tile-${tile.id}`} className={surface}>{body}</div>;
+  return <button type="button" data-testid={`tile-${tile.id}`} onClick={action.onClick} disabled={action.disabled} title={action.title ?? action.hint}
+    aria-label={`${tile.label}: ${tile.value}. ${action.title ?? action.hint}`}
+    className={cn(surface, "min-w-[10.5rem] cursor-pointer transition-colors hover:bg-accent disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-card")}>{body}</button>;
+}
 
-/** Two-tier status bar (plan decision 1A): operator-critical readouts on top, link counters below. */
-export function StatusBar({ primary, secondary, actions }: Props) {
-  return <header className="border-b border-border bg-panel">
-    <div className="flex h-14 items-stretch">
-      <div className="flex items-center border-r border-border px-4 text-[15px] font-semibold">Mission</div>
-      <div className="flex min-w-0 flex-1 items-stretch overflow-x-auto">
-        {primary.map(item => {
-          const valueNode = item.badge
-            ? <Badge className={cn("mt-0.5 w-fit text-xs font-bold tracking-[0.06em]", toneBadge[item.tone ?? "idle"])} role={item.live ? "status" : undefined} aria-live={item.live ? "polite" : undefined}>{item.value}</Badge>
-            : <span className={cn("tabular truncate text-xl font-semibold leading-tight", toneText[item.tone ?? "neutral"])} role={item.live ? "status" : undefined} aria-live={item.live ? "polite" : undefined}>{item.value}</span>;
-          const body = <>
-            <span className="flex items-center gap-1.5 text-[10px] uppercase tracking-[0.1em] text-muted-foreground">
-              {item.label}{item.action && !item.action.disabled && <span className="text-live/80"> · {item.action.hint}</span>}
-              {item.action?.shortcut && <kbd className="rounded border border-border bg-panel-2 px-1 py-0.5 font-mono text-[9px] leading-none text-muted-foreground">{item.action.shortcut}</kbd>}
-            </span>
-            {valueNode}
-          </>;
-          const slot = "flex min-w-0 flex-col justify-center border-r border-border px-4 text-left";
-          return item.action
-            ? <button key={item.label} type="button" onClick={item.action.onClick} disabled={item.action.disabled} title={item.action.title ?? item.action.hint}
-                className={cn(slot, "cursor-pointer transition-colors hover:bg-panel-2 focus-visible:bg-panel-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-60 disabled:hover:bg-transparent")}>{body}</button>
-            : <div key={item.label} className={slot}>{body}</div>;
-        })}
+/** Quiet context readouts (controller, mode, battery, GPS). */
+export function MetaList({ meta, className }: { meta: Meta[]; className?: string }) {
+  return <dl className={cn("m-0 flex flex-wrap gap-x-5 gap-y-1", className)}>
+    {meta.map(item => <div key={item.label} className="flex min-w-0 flex-col leading-tight">
+      <dt className="text-[11px] text-muted-foreground">{item.label}</dt>
+      <dd className={cn("tabular m-0 truncate text-[13px] font-medium", item.tone ? toneText[item.tone] : "text-foreground")}>{item.value}</dd>
+    </div>)}
+  </dl>;
+}
+
+type Props = { tiles: Tile[]; meta: Meta[]; backend: { label: string; tone: Tone; title: string }; actions: ReactNode; armed: boolean; fault: boolean; readOnly: boolean };
+
+/**
+ * Header: brand, the three state tiles, then quieter context (controller, mode, battery, GPS) and settings.
+ * The tiles stay neutral while nothing is happening; armed, sending and faults tint them and the header edge,
+ * so a change of state is visible from across the room.
+ */
+export function StatusBar({ tiles, meta, backend, actions, armed, fault, readOnly }: Props) {
+  return <header className={cn("border-t-2 border-b bg-background/95 backdrop-blur", armed ? "border-t-danger" : "border-t-transparent", fault ? "border-b-danger/70" : "border-b-border")}>
+    <div className={cn("flex flex-wrap items-center gap-x-5 gap-y-2", readOnly ? "px-3 py-2" : "px-4 py-2.5")}>
+      <div className={cn("flex leading-tight", readOnly ? "w-full items-baseline gap-2" : "flex-col")}>
+        <span className="text-[15px] font-semibold tracking-tight">Mission</span>
+        <span className="flex items-center gap-1.5 text-[11px] text-muted-foreground" title={backend.title}><Dot tone={backend.tone} />{backend.label}</span>
       </div>
-      <div className="flex shrink-0 items-center gap-2 px-4">
+      <div className={cn("grid gap-2", readOnly ? "w-full grid-cols-3" : "grid-cols-3")}>{tiles.map(tile => <TileView key={tile.id} tile={tile} readOnly={readOnly} />)}</div>
+      {meta.length > 0 && <MetaList meta={meta} className="order-last w-full min-[1360px]:order-none min-[1360px]:w-auto" />}
+      <div className={cn("ml-auto flex items-center gap-2", readOnly && "hidden")}>
         {actions}
         <Button asChild variant="outline" size="sm">
-          <a href="https://grafana.haav.build/" target="_blank" rel="noreferrer" aria-label="Open Grafana in a new tab">
-            Grafana <ExternalLink aria-hidden="true" />
-          </a>
+          <a href="https://grafana.haav.build/" target="_blank" rel="noreferrer" aria-label="Open Grafana in a new tab">Grafana <ExternalLink aria-hidden="true" /></a>
         </Button>
       </div>
-    </div>
-    <div className="tabular flex min-h-7 flex-wrap items-center gap-x-6 gap-y-1 bg-[#0d0d0f] px-4 py-1 font-mono text-xs text-muted-foreground">
-      {secondary.map(item => <span key={item.label} className="whitespace-nowrap">{item.label} <b className={cn("font-semibold", item.tone ? toneText[item.tone] : "text-foreground")}>{item.value}</b></span>)}
     </div>
   </header>;
 }

@@ -3,58 +3,34 @@
 // View only. All boat logic lives in lib/mission-controller.ts; this file maps its state to panels
 // and forwards clicks and keys back to it.
 
-import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { TooltipProvider } from "@/components/ui/tooltip";
-import { ConsolePanel } from "@/components/ConsolePanel";
-import { EscCalibrationPanel } from "@/components/EscCalibrationPanel";
+import { AlertStack } from "@/components/AlertStack";
 import { ControllerPanel } from "@/components/ControllerPanel";
+import { EscCalibrationPanel } from "@/components/EscCalibrationPanel";
+import { FooterBar, type Diag } from "@/components/FooterBar";
 import { GpsMapPanel } from "@/components/GpsMap";
 import { LogPanel } from "@/components/LogPanel";
-import { PfdPanel } from "@/components/Pfd";
+import { OutputPanel } from "@/components/OutputPanel";
 import { ParametersPanel } from "@/components/ParametersPanel";
-import { StatusBar, type Readout, type Tone } from "@/components/StatusBar";
+import { Panel } from "@/components/Panel";
+import { PfdPanel } from "@/components/Pfd";
+import { MetaList, StatusBar, type Meta, type Tile } from "@/components/StatusBar";
+import { armControl, armedStatus, controllerStatus, deriveAlerts, documentTitle, formatCount, hasFault, linkControl, linkStatus, outputControl, outputStatus, runSteps } from "@/components/mission-view";
+import { useCompact } from "@/components/use-compact";
 import { controllerToCommand } from "@/lib/boat-control";
-import { bauds, type LinkPhase, type OutputPhase } from "@/lib/mission-controller";
+import { bauds } from "@/lib/mission-controller";
 import { useMission } from "@/lib/use-mission";
-
-const format = (n: number) => n.toLocaleString("en-US").replace(/,/g, " ");
-
-const outputReadout: Record<OutputPhase, { value: string; tone: Tone }> = {
-  idle: { value: "Idle", tone: "idle" }, sending: { value: "Sending · 20 Hz", tone: "ok" }, stopped: { value: "Stopped", tone: "warn" }, error: { value: "Write error", tone: "danger" },
-};
-
-function linkReadout(phase: LinkPhase, lostSeconds: number): { value: string; tone: Tone } {
-  switch (phase) {
-    case "disconnected": return { value: "—", tone: "idle" };
-    case "opening": return { value: "Opening port…", tone: "idle" };
-    case "no-data": return { value: "No data", tone: "warn" };
-    case "no-frames": return { value: "No frames, check baud", tone: "warn" };
-    case "waiting": return { value: "Waiting", tone: "idle" };
-    case "heartbeat": return { value: "Received", tone: "ok" };
-    case "lost": return { value: `LOST ${lostSeconds} s`, tone: "danger" };
-    case "failed": return { value: "Failed", tone: "danger" };
-    case "port-lost": return { value: "Port lost", tone: "danger" };
-  }
-}
 
 export default function Home() {
   const { mission, state, backend, daemonVersion } = useMission();
   const { connected, connecting, telemetry, controller, sending, armPending, linkPhase, startBlockedReason } = state;
+  const compact = useCompact();
   const [followBoat, setFollowBoat] = useState(true);
   const handleRefreshParams = useCallback(() => { void mission.refreshParams(); }, [mission]);
   const handleClearTrail = useCallback(() => { mission.clearTrail(); }, [mission]);
-
-  // The status bar stays pinned while the page scrolls; the controller column sticks just below it.
-  const barRef = useRef<HTMLDivElement>(null);
-  const [barHeight, setBarHeight] = useState(88);
-  useEffect(() => {
-    const el = barRef.current;
-    if (!el) return;
-    const observer = new ResizeObserver(() => setBarHeight(el.offsetHeight));
-    observer.observe(el); setBarHeight(el.offsetHeight);
-    return () => observer.disconnect();
-  }, []);
 
   // Keep keystroke handling in the controller; ignore shortcuts while typing in a control.
   useEffect(() => {
@@ -70,77 +46,116 @@ export default function Home() {
     return () => window.removeEventListener("keydown", onKey);
   }, [mission]);
 
-  // Each status slot is also its control (one thing per state): Armed arms/disarms, Output starts/stops, Link connects/disconnects.
-  const armedState = armPending === "arm" ? { value: "ARMING…", tone: "warn" as const }
-    : armPending === "disarm" ? { value: "DISARMING…", tone: "warn" as const }
-    : linkPhase === "lost" && telemetry.armed !== null ? { value: "UNKNOWN", tone: "warn" as const }
-    : telemetry.armed === null ? { value: "—", tone: "idle" as const }
-    : telemetry.armed ? { value: "● ARMED", tone: "danger" as const } : { value: "DISARMED", tone: "idle" as const };
-  const primary: Readout[] = [
+  const armed = armedStatus({ armPending, linkPhase, armed: telemetry.armed });
+  const output = outputStatus(state.outputPhase);
+  const link = linkStatus(linkPhase, state.lostSeconds);
+  const pad = controllerStatus(controller.connected, state.controllerLost);
+  const alerts = deriveAlerts(state);
+  const fault = hasFault(alerts);
+  const steps = runSteps(state);
+  useEffect(() => { document.title = documentTitle(armed.armed, sending, fault); }, [armed.armed, sending, fault]);
+
+  // Each of the three state tiles is also its control (one thing per state): Armed arms/disarms, Output starts/stops, Link connects/disconnects.
+  const control = { connected, connecting, armPending, sending, startBlockedReason, armed: telemetry.armed };
+  const arm = armControl(control), out = outputControl(control), lnk = linkControl(control);
+  const tiles: Tile[] = [
     {
-      label: "Armed", ...armedState, badge: true, live: true,
-      action: telemetry.armed
-        ? { onClick: () => void mission.disarm(), hint: "disarm", shortcut: "B", disabled: !connected || !!armPending, title: "Disarm (B)" }
-        : { onClick: () => void mission.arm(), hint: "arm", shortcut: "A", disabled: !connected || !!armPending || telemetry.armed === null, title: "Set MANUAL mode and arm (A)" },
+      id: "armed", label: "Armed", value: armed.label, tone: armed.tone, loud: armed.armed || armed.tone === "warn",
+      action: arm.kind === "disarm"
+        ? { onClick: () => void mission.disarm(), hint: "disarm", shortcut: "B", disabled: arm.disabled, title: "Disarm (B)" }
+        : { onClick: () => void mission.arm(), hint: "arm", shortcut: "A", disabled: arm.disabled, title: "Set MANUAL mode and arm (A)" },
     },
     {
-      label: "Output", ...outputReadout[state.outputPhase], live: true,
-      action: sending
+      id: "output", label: "Output", value: output.label, tone: output.tone, loud: output.tone !== "idle",
+      action: out.kind === "stop"
         ? { onClick: () => void mission.stopOutput("stopped by user"), hint: "stop", shortcut: "O", title: "Stop control output (O)" }
-        : { onClick: () => mission.startOutput(), hint: "start", shortcut: "O", disabled: !!startBlockedReason, title: startBlockedReason ?? "Start RC override at 20 Hz (O)" },
+        : { onClick: () => mission.startOutput(), hint: "start", shortcut: "O", disabled: out.disabled, title: out.blockedReason ?? "Start RC override at 20 Hz (O)" },
     },
-    { label: "Mode", value: telemetry.mode },
     {
-      label: "Link", ...linkReadout(linkPhase, state.lostSeconds), live: true,
-      action: connected
+      id: "link", label: "Link", value: link.label, tone: link.tone, loud: link.tone === "danger" || link.tone === "warn",
+      detail: connected ? state.portLabel : undefined,
+      action: lnk.kind === "disconnect"
         ? { onClick: () => void mission.disconnect(), hint: "disconnect", shortcut: "L" }
-        : { onClick: () => void mission.connect(), hint: "connect", shortcut: "L", disabled: connecting, title: `Open the serial port at ${state.baud} baud (L)` },
+        : { onClick: () => void mission.connect(), hint: "connect", shortcut: "L", disabled: lnk.disabled, title: `Open the serial port at ${state.baud} baud (L)` },
     },
-    { label: "Controller", value: controller.connected ? "Connected" : state.controllerLost ? "Lost" : "—", tone: controller.connected ? "ok" : state.controllerLost ? "danger" : "idle" },
-    { label: "Battery", value: telemetry.battery },
   ];
-  const secondary: Readout[] = [
-    { label: "Vehicle", value: telemetry.vehicle },
+  const meta: Meta[] = [
+    { label: "Controller", value: pad.label, tone: pad.tone === "idle" ? undefined : pad.tone },
+    { label: "Mode", value: telemetry.mode },
+    { label: "Battery", value: telemetry.battery },
     { label: "GPS", value: telemetry.gps },
-    { label: "Speed", value: telemetry.speed },
-    { label: "Heading", value: telemetry.heading },
-    { label: "Bytes / frames", value: `${format(state.bytesIn)} / ${format(state.frames)}` },
-    { label: "Last msg", value: telemetry.last },
-    { label: "Read errors", value: String(state.recovered), tone: state.recovered ? "warn" : undefined },
-    { label: "Bad CRC", value: String(state.badCrc), tone: state.badCrc ? "warn" : undefined },
+    // speed and heading are on the primary display and the map; the phone view has neither, so it gets them here
+    ...(compact ? [{ label: "Speed", value: telemetry.speed }, { label: "Heading", value: telemetry.heading }] : []),
+  ];
+  const backendLabel = backend === "daemon" ? { label: "Daemon", tone: "ok" as const, title: `mission_daemon ${daemonVersion}`.trim() }
+    : backend === "browser" ? { label: "Browser", tone: "neutral" as const, title: "In-browser backend (Web Serial). Runs only while this tab stays in the foreground." }
+    : { label: "Looking for daemon…", tone: "idle" as const, title: "Looking for mission_daemon on localhost" };
+  const diagnostics: Diag[] = [
+    { label: "Vehicle", value: telemetry.vehicle },
     { label: "Port", value: connected ? state.portLabel : "—" },
-    { label: "Backend", value: backend === "daemon" ? `mission_daemon ${daemonVersion}`.trim() : backend === "browser" ? "in-browser (Web Serial)" : "looking for daemon…", tone: backend === "daemon" ? "ok" : undefined },
+    { label: "Bytes", value: formatCount(state.bytesIn), minor: true },
+    { label: "Frames", value: formatCount(state.frames) },
+    { label: "Last msg", value: telemetry.last, minor: true },
+    { label: "Read errors", value: String(state.recovered), warn: state.recovered > 0 },
+    { label: "Bad CRC", value: String(state.badCrc), warn: state.badCrc > 0 },
+    { label: "Backend", value: backend === "daemon" ? `mission_daemon ${daemonVersion}`.trim() : backend === "browser" ? "in-browser (Web Serial)" : "looking for daemon…", minor: true },
   ];
 
-  const actions = connected ? null
-    : <Select value={state.baud} onValueChange={baud => mission.setBaud(baud)}>
-      <SelectTrigger size="sm" className="tabular w-[104px] font-mono" aria-label="Baud rate"><SelectValue /></SelectTrigger>
+  const baud = connected ? null
+    : <Select value={state.baud} onValueChange={b => mission.setBaud(b)}>
+      <SelectTrigger size="sm" className="tabular w-[96px] font-mono" aria-label="Baud rate"><SelectValue /></SelectTrigger>
       <SelectContent>{bauds.map(b => <SelectItem key={b} value={b} className="font-mono">{b}</SelectItem>)}</SelectContent>
     </Select>;
 
+  const outputPanel = <OutputPanel phase={state.outputPhase} pwm={state.pwm} overridesSent={state.overridesSent} heartbeatsSent={state.heartbeatsSent}
+    motorSpan={state.motorSpan} onMotorSpanChange={span => mission.setMotorSpan(span)} motorReverse={state.motorReverse} onMotorReverseChange={(motor, reverse) => mission.setMotorReverse(motor, reverse)}
+    steps={steps} readOnly={compact} format={formatCount} />;
+  const gps = <GpsMapPanel position={state.position} trail={state.trail} follow={followBoat} onFollowChange={setFollowBoat} onClearTrail={handleClearTrail} className={compact ? "h-[300px]" : "h-[400px]"} />;
+  const log = <LogPanel lines={state.logs} className={compact ? "h-[320px]" : "min-h-[320px] flex-1"} />;
+
   return <TooltipProvider>
-    <div className="p-6 text-sm text-muted-foreground md:hidden">Mission needs a desktop Chrome window at least 768px wide.</div>
-    <div className="hidden min-h-screen flex-col md:flex" style={{ "--bar-h": `${barHeight}px` } as CSSProperties}>
-      <div ref={barRef} className="sticky top-0 z-[1100]"><StatusBar primary={primary} secondary={secondary} actions={actions} /></div>
-      <div className="grid flex-1 grid-cols-1 lg:grid-cols-[300px_1fr] xl:grid-cols-[360px_1fr]">
-        <div className="order-2 bg-panel lg:order-1">
-          <div className="lg:sticky lg:top-[var(--bar-h)] lg:h-[calc(100vh-var(--bar-h))]"><ControllerPanel controller={controller} command={controllerToCommand(controller)} lost={state.controllerLost} /></div>
-        </div>
-        <main className="order-1 mx-0 flex w-full max-w-none flex-col gap-4 p-4 lg:order-2">
-          <ConsolePanel phase={state.outputPhase} pwm={state.pwm} overridesSent={state.overridesSent} heartbeatsSent={state.heartbeatsSent} banner={state.banner}
-            motorSpan={state.motorSpan} onMotorSpanChange={span => mission.setMotorSpan(span)}
-            motorReverse={state.motorReverse} onMotorReverseChange={(motor, reverse) => mission.setMotorReverse(motor, reverse)} format={format} />
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-2 2xl:grid-cols-3">
-            <PfdPanel pfd={state.pfd} telemetry={telemetry} connected={connected} className="h-[440px]" />
-            <GpsMapPanel position={state.position} trail={state.trail} follow={followBoat} onFollowChange={setFollowBoat} onClearTrail={handleClearTrail} className="h-[440px]" />
-            <LogPanel lines={state.logs} className="h-[440px] xl:col-span-2 2xl:col-span-1" />
-          </div>
-          <div className="grid grid-cols-1 gap-4 xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
-            <EscCalibrationPanel mission={mission} state={state} className="h-[640px]" />
-            <ParametersPanel params={state.params} connected={connected} vehicle={telemetry.vehicle} onRefresh={handleRefreshParams} className="h-[640px]" />
-          </div>
-        </main>
+    <div className="flex min-h-screen flex-col">
+      <div className="sticky top-0 z-[1100]">
+        <StatusBar tiles={tiles} meta={compact ? [] : meta} backend={backendLabel} actions={baud} armed={armed.armed} fault={fault} readOnly={compact} />
+        <AlertStack alerts={alerts} />
       </div>
+      {compact
+        ? <main className="m-0 flex max-w-none flex-1 flex-col gap-3 p-3">
+          <MetaList meta={meta} className="rounded-lg border border-border bg-card px-3 py-2" />
+          <p className="m-0 rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground">Status view. Controlling the boat needs a desktop browser at least 768px wide. The keys A, B, O, L still act; Armed, Output and Link stay pinned at the top, and Esc always stops output and disarms.</p>
+          {outputPanel}{gps}{log}
+        </main>
+        : <main className="m-0 grid max-w-none flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_380px]">
+          <div className="flex min-w-0 flex-col gap-4">
+            {outputPanel}
+            <div className="grid grid-cols-1 gap-4 xl:grid-cols-2">
+              {gps}
+              <PfdPanel pfd={state.pfd} telemetry={telemetry} connected={connected} className="h-[400px]" />
+            </div>
+            <Panel title="Tools" bodyClassName="flex flex-col">
+              <ToolsTabs mission={mission} state={state} onRefreshParams={handleRefreshParams} />
+            </Panel>
+          </div>
+          <aside className="flex min-w-0 flex-col gap-4">
+            <ControllerPanel controller={controller} command={controllerToCommand(controller)} lost={state.controllerLost} />
+            {log}
+          </aside>
+        </main>}
+      <FooterBar diagnostics={diagnostics} readOnly={compact} />
     </div>
   </TooltipProvider>;
+}
+
+type ToolsProps = { mission: ReturnType<typeof useMission>["mission"]; state: ReturnType<typeof useMission>["state"]; onRefreshParams: () => void };
+
+/**
+ * ESC calibration and the parameter table. Both stay mounted while their tab is hidden: the calibration
+ * runner cancels itself when its panel unmounts, so switching tabs must never tear it down.
+ */
+function ToolsTabs({ mission, state, onRefreshParams }: ToolsProps) {
+  return <Tabs defaultValue="esc" className="min-h-0 flex-1">
+    <div className="px-4 pb-2"><TabsList aria-label="Tools"><TabsTrigger value="esc">ESC calibration</TabsTrigger><TabsTrigger value="params">Parameters</TabsTrigger></TabsList></div>
+    <TabsContent value="esc" forceMount className="flex flex-col"><EscCalibrationPanel mission={mission} state={state} className="min-h-0 flex-1" /></TabsContent>
+    <TabsContent value="params" forceMount className="flex h-[420px] flex-col"><ParametersPanel params={state.params} connected={state.connected} vehicle={state.telemetry.vehicle} onRefresh={onRefreshParams} className="min-h-0 flex-1" /></TabsContent>
+  </Tabs>;
 }

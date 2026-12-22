@@ -5,12 +5,11 @@
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
 import { CheckIcon, CircleAlertIcon, LoaderCircleIcon } from "lucide-react";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Checkbox } from "@/components/ui/checkbox";
 import { Label } from "@/components/ui/label";
-import { toneBadge, type Tone } from "@/components/StatusBar";
+import { StatusText, Toolbar } from "@/components/Panel";
+import type { Tone } from "@/components/mission-view";
 import { ESC_CAL_MAX_PWM, ESC_CAL_MIN_PWM, EscCalibration, escCalBlockedReason, escCalNeedsRestore, initialEscCalState, motorOutputs, type EscCalStep } from "@/lib/esc-calibration";
 import type { MissionApi } from "@/lib/mission-api";
 import type { MissionState } from "@/lib/mission-controller";
@@ -66,14 +65,14 @@ export function EscCalibrationPanel({ mission, state, className }: Props) {
     { title: "Hand the outputs back", body: "The outputs return to their motor functions and sit at SERVOn_TRIM. A one-way ESC treats anything above its minimum as throttle, so keep the props off until you have checked the trims." },
   ];
 
-  return <Card className={cn("flex min-h-0 flex-col gap-0 py-0", className)}>
-    <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0 border-b border-border px-4 py-2.5">
-      <CardTitle className="text-xs font-semibold uppercase tracking-[0.1em] text-muted-foreground">ESC calibration</CardTitle>
-      <Badge className={cn("text-[11px] font-bold tracking-[0.06em]", toneBadge[badge.tone])} role="status">{badge.text}</Badge>
-    </CardHeader>
-    <CardContent className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
+  return <div className={cn("flex min-h-0 flex-col", className)}>
+    <Toolbar className="border-t">
+      <StatusText tone={badge.tone} live>{badge.text}</StatusText>
+      <span className="text-xs text-muted-foreground">Guided throttle-range calibration for the motor ESCs. Props off.</span>
+    </Toolbar>
+    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">
       {needsRestore.length > 0 && !running && cal.step !== "restoring" &&
-        <div className="flex items-start gap-2 rounded-md border border-danger/60 bg-danger/15 px-3 py-2 text-sm text-danger-foreground" role="alert">
+        <div className="flex items-start gap-2 rounded-md border border-danger/50 bg-danger/12 px-3 py-2 text-sm text-danger-foreground" role="alert">
           <CircleAlertIcon className="mt-0.5 size-4 shrink-0" aria-hidden />
           <span>Output{needsRestore.length > 1 ? "s" : ""} {needsRestore.join(" and ")} {needsRestore.length > 1 ? "are" : "is"} still Disabled from an earlier calibration. The boat cannot drive until they are restored.</span>
         </div>}
@@ -122,6 +121,6 @@ export function EscCalibrationPanel({ mission, state, className }: Props) {
         {needsRestore.length > 0 && !running && <Button size="sm" variant="destructive" onClick={() => void runner.restore()} disabled={cal.busy || !state.connected}>Restore outputs</Button>}
       </div>
       {blocked && !running && <p className="text-xs text-muted-foreground">{blocked}.</p>}
-    </CardContent>
-  </Card>;
+    </div>
+  </div>;
 }

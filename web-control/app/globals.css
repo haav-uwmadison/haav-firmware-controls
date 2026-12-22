@@ -150,73 +150,80 @@
 }
 
 .dark {
-  --background: #09090b;
-  --foreground: #fafafa;
-  --card: #111113;
-  --card-foreground: #fafafa;
-  --popover: #18181b;
-  --popover-foreground: #fafafa;
-  --primary: #0f766e;
-  --primary-foreground: #f0fdfa;
-  --secondary: #18181b;
-  --secondary-foreground: #fafafa;
-  --muted: #18181b;
-  --muted-foreground: #a1a1aa;
-  --accent: #1f1f23;
-  --accent-foreground: #fafafa;
-  --destructive: #ef4444;
-  --border: #27272a;
-  --input: #27272a;
-  --ring: #38bdf8;
-  --radius: 0.625rem;
-  --panel: #111113;
-  --panel-2: #18181b;
-  --ok: #22c55e;
-  --ok-foreground: #86efac;
-  --warn: #f59e0b;
-  --warn-foreground: #fcd34d;
-  --danger: #ef4444;
-  --danger-foreground: #fca5a5;
-  --live: #38bdf8;
-  --series-left: #86efac;
-  --series-right: #7dd3fc;
-  --series-lt: #fdba74;
-  --series-rt: #f0abfc;
-  --series-rudder: #fdba74;
+  /* One quiet neutral palette. Colour is reserved for meaning: green ok, amber warning, red armed / fault.
+     --live is the single accent (focus, selection, the second data series). */
+  --background: #0d0d0f;
+  --foreground: #ececee;
+  --card: #141416;
+  --card-foreground: #ececee;
+  --popover: #1a1a1d;
+  --popover-foreground: #ececee;
+  --primary: #ececee;
+  --primary-foreground: #0d0d0f;
+  --secondary: #1c1c1f;
+  --secondary-foreground: #ececee;
+  --muted: #1c1c1f;
+  --muted-foreground: #8f8f98;
+  --accent: #202024;
+  --accent-foreground: #ececee;
+  --destructive: #e5484d;
+  --border: #25252a;
+  --input: #2d2d33;
+  --ring: #7b8cff;
+  --radius: 0.5rem;
+  --panel: #141416;
+  --panel-2: #1b1b1e;
+  --ok: #3fb982;
+  --ok-foreground: #6fd3a4;
+  --warn: #d9a441;
+  --warn-foreground: #e8bf6a;
+  --danger: #e5484d;
+  --danger-foreground: #ff8d91;
+  --live: #7b8cff;
+  --series-left: #e4e4e7;
+  --series-right: #8d9bff;
+  --series-lt: #8f8f98;
+  --series-rt: #e4e4e7;
+  --series-rudder: #a1a1aa;
 }
 
 /* Browser surfaces belong to the design too: selection, caret, scrollbars, focus. */
 ::selection { background: color-mix(in oklab, var(--live) 35%, transparent); }
 body { caret-color: var(--live); }
-* { scrollbar-width: thin; scrollbar-color: #3f3f46 transparent; }
+* { scrollbar-width: thin; scrollbar-color: #34343a transparent; }
 .tabular { font-variant-numeric: tabular-nums; }
+/* Quiet, consistent focus ring for every control. */
+:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 
-/* Page-level styles for the /direct and /agent pages (owned by the laptop-bridge work).
-   Kept inside @layer base so Tailwind utilities on the dashboard (/) still win over generic
-   selectors like main, h2, .grid and .card. Add new page styles inside this block. */
+/* Styles for the legacy /direct page only. Everything is scoped under .legacy: these used to be bare
+   selectors (.grid, .card, main, h2, ...) that leaked their margins and sizes into every Tailwind
+   `grid` on the dashboard. Add new page styles for other pages as Tailwind utilities, not here. */
 @layer base {
-/* Local-agent control surface */
-main { max-width: 1120px; margin: 0 auto; padding: 30px 22px 56px; }
-h1 { margin: 0; font-size: 28px; letter-spacing: -.02em; }
-h2 { margin: 26px 0 12px; font-size: 18px; }
-p { color: var(--muted-foreground); }
-.top, .section-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 18px; }
-.section-head h2 { margin: 0; }
-.state { display: inline-flex; align-items: center; min-height: 34px; padding: 5px 11px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted-foreground); font-size: 13px; white-space: nowrap; }
-.state.ok { color: var(--ok-foreground); border-color: color-mix(in oklab, var(--ok) 55%, var(--border)); background: color-mix(in oklab, var(--ok) 12%, transparent); }
-.controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 16px 0 22px; }
-.controls button { border: 1px solid var(--border); border-radius: 8px; padding: 9px 13px; background: var(--secondary); color: var(--foreground); }
-.controls button.primary { background: var(--primary); color: var(--primary-foreground); }
-.controls button.warn { background: var(--destructive); color: white; }
-.controls button:disabled { cursor: not-allowed; opacity: .48; }
-.notice { margin: 18px 0; border-left: 3px solid var(--warn); border-radius: 6px; padding: 12px 15px; background: color-mix(in oklab, var(--warn) 10%, var(--card)); color: var(--foreground); }
-.tokenInput { min-width: min(360px, 100%); flex: 1 1 260px; border: 1px solid var(--input); border-radius: 8px; padding: 10px 12px; background: var(--background); color: var(--foreground); }
-.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 12px; margin: 16px 0 26px; }
-.card { min-width: 0; height: 92px; overflow: hidden; border: 1px solid var(--border); border-radius: 10px; padding: 13px 15px; background: var(--card); }
-.label { color: var(--muted-foreground); font-size: 11px; letter-spacing: .07em; text-transform: uppercase; }
-.value { margin-top: 8px; overflow: hidden; color: var(--card-foreground); font-size: 18px; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
-#log { max-height: 190px; overflow: auto; border: 1px solid var(--border); border-radius: 9px; padding: 12px; background: var(--background); color: var(--muted-foreground); font: 12px/1.55 ui-monospace, monospace; white-space: pre-wrap; }
-@media (max-width: 560px) { main { padding: 22px 14px 40px; } .state { white-space: normal; } }
+.legacy { max-width: 1120px; margin: 0 auto; padding: 28px 20px 56px; }
+.legacy h1 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -.01em; }
+.legacy h2 { margin: 26px 0 12px; font-size: 15px; font-weight: 600; }
+.legacy p { color: var(--muted-foreground); }
+.legacy .top, .legacy .section-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 16px; }
+.legacy .section-head h2 { margin: 0; }
+.legacy .state { display: inline-flex; align-items: center; min-height: 30px; padding: 4px 11px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted-foreground); font-size: 13px; white-space: nowrap; }
+.legacy .state.ok { color: var(--ok-foreground); border-color: color-mix(in oklab, var(--ok) 55%, var(--border)); background: color-mix(in oklab, var(--ok) 12%, transparent); }
+.legacy .state.bad { color: var(--danger-foreground); border-color: color-mix(in oklab, var(--danger) 55%, var(--border)); background: color-mix(in oklab, var(--danger) 12%, transparent); }
+.legacy .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 16px 0 22px; }
+.legacy .controls button { border: 1px solid var(--border); border-radius: 8px; padding: 8px 13px; background: var(--secondary); color: var(--foreground); }
+.legacy .controls button.primary { background: var(--primary); color: var(--primary-foreground); }
+.legacy .controls button.warn, .legacy .controls button.danger { background: color-mix(in oklab, var(--danger) 22%, transparent); border-color: color-mix(in oklab, var(--danger) 55%, var(--border)); color: var(--danger-foreground); }
+.legacy .controls button:disabled { cursor: not-allowed; opacity: .48; }
+.legacy .controls select { border: 1px solid var(--input); border-radius: 8px; padding: 7px 10px; background: var(--card); color: var(--foreground); }
+.legacy .notice { margin: 18px 0; border: 1px solid color-mix(in oklab, var(--warn) 40%, var(--border)); border-radius: 8px; padding: 12px 15px; background: color-mix(in oklab, var(--warn) 8%, var(--card)); color: var(--foreground); }
+.legacy .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 10px; margin: 16px 0 26px; }
+.legacy .scopes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; margin: 12px 0 24px; }
+.legacy .card { min-width: 0; height: 84px; overflow: hidden; border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; background: var(--card); }
+.legacy .label { color: var(--muted-foreground); font-size: 12px; }
+.legacy .value { margin-top: 8px; overflow: hidden; color: var(--card-foreground); font-size: 17px; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
+.legacy .muted { color: var(--muted-foreground); font-size: 13px; }
+.legacy #log { max-height: 190px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; padding: 12px; background: var(--card); color: var(--muted-foreground); font: 12px/1.55 var(--font-mono), ui-monospace, monospace; white-space: pre-wrap; }
+@media (max-width: 560px) { .legacy { padding: 22px 14px 40px; } .legacy .state { white-space: normal; } }
 }
 
 /* Leaflet on the dark dashboard */
@@ -224,4 +231,4 @@ p { color: var(--muted-foreground); }
 .leaflet-control-attribution { background: color-mix(in oklab, var(--background) 80%, transparent) !important; color: var(--muted-foreground) !important; font-size: 10px; }
 .leaflet-control-attribution a { color: var(--muted-foreground) !important; }
 .leaflet-bar a { background: var(--panel-2) !important; color: var(--foreground) !important; border-color: var(--border) !important; }
-.map-tiles-dark { filter: invert(1) hue-rotate(180deg) brightness(0.72) contrast(0.95) saturate(0.6); }
+.map-tiles-dark { filter: invert(1) hue-rotate(180deg) brightness(0.72) contrast(0.95) saturate(0.3); }

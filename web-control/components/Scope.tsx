@@ -31,7 +31,7 @@ function resolveCanvasColor(el: HTMLElement, color: string): string {
  * Rolling strip chart on a canvas, appending the current `series` values on every render.
  * Custom on purpose (plan decision 9A): four of these redraw at 60 Hz, which an SVG chart library cannot sustain.
  */
-export function Scope({ title, series, range = [-1, 1], seconds = 8, height = 96, overlay, className }: Props) {
+export function Scope({ title, series, range = [-1, 1], seconds = 8, height = 64, overlay, className }: Props) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const history = useRef<Sample[]>([]);
   const colorCache = useRef(new Map<string, string>());
@@ -59,7 +59,7 @@ export function Scope({ title, series, range = [-1, 1], seconds = 8, height = 96
     const y = (v: number) => height - ((Math.min(hi, Math.max(lo, v)) - lo) / (hi - lo)) * height;
     const x = (t: number) => width - ((now - t) / windowMs) * width;
 
-    ctx.strokeStyle = "#27272a"; ctx.lineWidth = 1;
+    ctx.strokeStyle = "#222226"; ctx.lineWidth = 1;
     for (const level of [lo, (lo + hi) / 2, hi]) { ctx.beginPath(); ctx.moveTo(0, Math.round(y(level)) + 0.5); ctx.lineTo(width, Math.round(y(level)) + 0.5); ctx.stroke(); }
 
     series.forEach((s, i) => {
@@ -71,15 +71,15 @@ export function Scope({ title, series, range = [-1, 1], seconds = 8, height = 96
     });
   });
 
-  return <div className={cn("flex min-w-0 flex-col gap-1.5", className)}>
+  return <div className={cn("flex min-w-0 flex-col gap-1", className)}>
     <div className="flex items-baseline justify-between gap-3">
-      <span className="truncate text-[11px] uppercase tracking-[0.08em] text-muted-foreground">{title}</span>
-      <span className="tabular flex shrink-0 gap-3 font-mono text-[11px] font-semibold">
+      <span className="truncate text-xs text-muted-foreground">{title}</span>
+      <span className="tabular flex shrink-0 gap-3 font-mono text-[11px] font-medium">
         {series.map(s => <span key={s.name} style={{ color: s.color }}>{s.name} {s.value >= 0 ? "+" : ""}{s.value.toFixed(2)}</span>)}
       </span>
     </div>
     <div className="relative">
-      <canvas ref={canvasRef} className="block w-full rounded-md bg-[#0b0b0d]" style={{ height }} aria-label={`${title} graph`} role="img" />
+      <canvas ref={canvasRef} className="block w-full rounded-md bg-[#101012]" style={{ height }} aria-label={`${title} graph`} role="img" />
       {overlay && <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-xs text-muted-foreground">{overlay}</div>}
     </div>
   </div>;

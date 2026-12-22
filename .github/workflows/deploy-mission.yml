@@ -41,6 +41,9 @@ jobs:
       - name: Typecheck and lint the dashboard
         run: npx tsc --noEmit -p . && npx eslint app lib components
 
+      - name: Test dashboard view logic
+        run: npm test
+
       - name: Build static export
         run: npm run build:export
 
