@@ -44,14 +44,14 @@ function headingEnd(position: BoatPosition): [number, number] | null {
 export function LeafletMap({ position, trail, follow }: Props) {
   const center = position ? [position.lat, position.lon] as [number, number] : DEFAULT_CENTER;
   const end = position ? headingEnd(position) : null;
-  return <MapContainer center={center} zoom={position ? 17 : 3} zoomControl className="h-full w-full bg-[#0b0b0d]" attributionControl>
+  return <MapContainer center={center} zoom={position ? 17 : 3} zoomControl className="h-full w-full bg-[#101012]" attributionControl>
     {/* OpenStreetMap tiles need no key; globals.css darkens them with a CSS filter to match the dashboard. */}
     <TileLayer url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors' maxZoom={19} className="map-tiles-dark" />
     <ResizeAware />
     <FollowBoat position={position} follow={follow} />
-    {trail.length > 1 && <Polyline positions={trail} pathOptions={{ color: "#7dd3fc", weight: 2, opacity: 0.8 }} />}
+    {trail.length > 1 && <Polyline positions={trail} pathOptions={{ color: "#8d9bff", weight: 2, opacity: 0.85 }} />}
     {trail.length > 0 && <CircleMarker center={trail[0]} radius={4} pathOptions={{ color: "#a1a1aa", fillColor: "#a1a1aa", fillOpacity: 1, weight: 1 }} />}
-    {position && end && <Polyline positions={[[position.lat, position.lon], end]} pathOptions={{ color: "#86efac", weight: 3, opacity: 1 }} />}
-    {position && <CircleMarker center={[position.lat, position.lon]} radius={7} pathOptions={{ color: "#09090b", fillColor: "#86efac", fillOpacity: 1, weight: 2 }} />}
+    {position && end && <Polyline positions={[[position.lat, position.lon], end]} pathOptions={{ color: "#ececee", weight: 3, opacity: 1 }} />}
+    {position && <CircleMarker center={[position.lat, position.lon]} radius={7} pathOptions={{ color: "#0d0d0f", fillColor: "#ececee", fillOpacity: 1, weight: 2 }} />}
   </MapContainer>;
 }

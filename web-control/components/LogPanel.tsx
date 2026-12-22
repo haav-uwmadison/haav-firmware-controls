@@ -2,17 +2,16 @@
 
 import { useEffect, useRef, useState } from "react";
 import { Button } from "@/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Panel } from "@/components/Panel";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
-import { cn } from "@/lib/utils";
 
 import type { LogKind, LogLine } from "@/lib/mission-controller";
 export type { LogKind, LogLine };
 
 type Filter = "all" | "pixhawk" | "ack" | "error";
 const filterLabel: Record<Filter, string> = { all: "All", pixhawk: "Pixhawk", ack: "ACK", error: "Errors" };
-const kindClass: Record<LogKind, string> = { info: "text-zinc-300", pixhawk: "text-indigo-300", ack: "text-ok-foreground", warn: "text-warn-foreground", error: "text-danger-foreground" };
+const kindClass: Record<LogKind, string> = { info: "text-foreground/85", pixhawk: "text-live", ack: "text-ok-foreground", warn: "text-warn-foreground", error: "text-danger-foreground" };
 
 function matches(filter: Filter, line: LogLine): boolean {
   if (filter === "all") return true;
@@ -47,23 +46,18 @@ export function LogPanel({ lines, className }: { lines: LogLine[]; className?: s
 
   const jump = () => { const el = viewport(); if (el) { el.scrollTop = el.scrollHeight; setAtBottom(true); } };
 
-  return <Card className={cn("flex min-h-0 flex-col gap-0 py-0", className)}>
-    <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0 border-b border-border px-4 py-2.5">
-      <CardTitle className="text-xs font-semibold uppercase tracking-[0.1em] text-muted-foreground">Connection log</CardTitle>
-      <ToggleGroup type="single" size="sm" value={filter} onValueChange={value => { if (value) setFilter(value as Filter); }} aria-label="Filter log">
-        {(Object.keys(filterLabel) as Filter[]).map(key => <ToggleGroupItem key={key} value={key} className="h-6 px-2.5 text-[11px]">{filterLabel[key]}</ToggleGroupItem>)}
-      </ToggleGroup>
-    </CardHeader>
-    <CardContent className="relative min-h-0 flex-1 p-0">
-      <div ref={rootRef} className="h-full">
-        <ScrollArea className="h-full">
-          <ol className="tabular px-4 py-2 font-mono text-xs leading-6" aria-live="polite" aria-relevant="additions">
-            {visible.length === 0 && <li className="text-muted-foreground">{filter === "all" ? "Ready. Connect to the Pixhawk to begin." : `No ${filterLabel[filter]} lines yet`}</li>}
-            {visible.map(line => <li key={line.id} className="flex gap-3 whitespace-pre-wrap"><span className="shrink-0 text-zinc-500">{line.time}</span><span className={kindClass[line.kind]}>{line.text}</span></li>)}
-          </ol>
-        </ScrollArea>
-      </div>
-      {!atBottom && <Button size="sm" variant="secondary" className="absolute right-4 bottom-3" onClick={jump}>Jump to latest</Button>}
-    </CardContent>
-  </Card>;
+  return <Panel title="Connection log" className={className} bodyClassName="relative"
+    meta={<ToggleGroup type="single" size="sm" value={filter} onValueChange={value => { if (value) setFilter(value as Filter); }} aria-label="Filter log">
+      {(Object.keys(filterLabel) as Filter[]).map(key => <ToggleGroupItem key={key} value={key} className="h-6 px-2 text-[11px]">{filterLabel[key]}</ToggleGroupItem>)}
+    </ToggleGroup>}>
+    <div ref={rootRef} className="absolute inset-0 border-t border-border/70">
+      <ScrollArea className="h-full">
+        <ol className="tabular m-0 list-none px-4 py-2 font-mono text-xs leading-6" aria-live="polite" aria-relevant="additions">
+          {visible.length === 0 && <li className="text-muted-foreground">{filter === "all" ? "Ready. Connect to the Pixhawk to begin." : `No ${filterLabel[filter]} lines yet`}</li>}
+          {visible.map(line => <li key={line.id} className="flex gap-3 whitespace-pre-wrap"><span className="shrink-0 text-muted-foreground/70">{line.time}</span><span className={kindClass[line.kind]}>{line.text}</span></li>)}
+        </ol>
+      </ScrollArea>
+    </div>
+    {!atBottom && <Button size="sm" variant="secondary" className="absolute right-4 bottom-3 z-10" onClick={jump}>Jump to latest</Button>}
+  </Panel>;
 }

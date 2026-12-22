@@ -4,11 +4,8 @@
 // ladder and bank scale (centre), turn-rate tape (right), compass arc (bottom) and the mode/arm/GPS
 // annunciators across the top. Pure view: every number comes from MissionState.pfd and telemetry.
 
-import { Badge } from "@/components/ui/badge";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { toneBadge } from "@/components/StatusBar";
+import { Panel, StatusText } from "@/components/Panel";
 import type { Pfd, Telemetry } from "@/lib/mission-controller";
-import { cn } from "@/lib/utils";
 
 type Props = { pfd: Pfd; telemetry: Telemetry; connected: boolean; className?: string };
 
@@ -22,9 +19,10 @@ const SPEED_X = 12, SPEED_W = 62, PX_PER_KN = 26;  // speed tape
 const TURN_X = 406, TURN_W = 62, TURN_MAX = 30;    // turn-rate tape, ±deg/s
 const HDG_R = 210, HDG_TOP = AY + AH + 16, HDG_CY = HDG_TOP + HDG_R; // compass arc
 
+// Muted to match the rest of the dashboard: slate sky and ground, one accent (--live), colour only where it means something.
 const colors = {
-  sky: "#2f86d6", water: "#0d3556", tape: "#3a3a3f", text: "#ffffff", dim: "#9a9aa3",
-  magenta: "#f06cff", green: "#5cff78", amber: "#ffcc4d", red: "#ff5c5c",
+  sky: "#34435c", water: "#1b1c20", tape: "#1c1c20", text: "#ececee", dim: "#8f8f98",
+  magenta: "#8d9bff", green: "#6fd3a4", amber: "#e8bf6a", red: "#ff8d91",
 };
 
 const MPS_TO_KN = 1.94384;
@@ -34,22 +32,15 @@ const cardinal: Record<number, string> = { 0: "N", 90: "E", 180: "S", 270: "W" }
 
 export function PfdPanel({ pfd, telemetry, connected, className }: Props) {
   const hasAttitude = pfd.rollDeg !== null && pfd.pitchDeg !== null;
-  const badge = !connected ? { tone: "idle" as const, text: "No link" } : hasAttitude ? { tone: "ok" as const, text: "Attitude live" } : { tone: "warn" as const, text: "Waiting for ATTITUDE" };
-  return <Card className={cn("flex min-h-0 flex-col gap-0 py-0", className)}>
-    <CardHeader className="flex flex-row items-center justify-between gap-3 space-y-0 border-b border-border px-4 py-2.5">
-      <CardTitle className="text-xs font-semibold uppercase tracking-[0.1em] text-muted-foreground">Primary display</CardTitle>
-      <div className="flex items-center gap-2">
-        <span className="tabular hidden font-mono text-[11px] text-muted-foreground xl:inline">
-          roll {fmt(pfd.rollDeg)}° · pitch {fmt(pfd.pitchDeg)}° · {fmt(pfd.yawRateDps)}°/s
-        </span>
-        <Badge className={cn("text-[11px] font-bold tracking-[0.04em]", toneBadge[badge.tone])} role="status">{badge.text}</Badge>
-      </div>
-    </CardHeader>
-    <CardContent className="relative min-h-0 flex-1 bg-black p-2">
-      <PfdSvg pfd={pfd} telemetry={telemetry} />
-      {!hasAttitude && <div className="pointer-events-none absolute inset-0 flex items-end justify-center pb-3 text-sm text-muted-foreground">{connected ? "Waiting for attitude from the Pixhawk" : "No attitude yet. Connect to the Pixhawk."}</div>}
-    </CardContent>
-  </Card>;
+  const status = !connected ? { tone: "idle" as const, text: "No link" } : hasAttitude ? { tone: "ok" as const, text: "Attitude live" } : { tone: "warn" as const, text: "Waiting for ATTITUDE" };
+  return <Panel className={className} title="Primary display" bodyClassName="relative bg-[#0f0f11] p-2"
+    meta={<>
+      <span className="tabular hidden font-mono text-[11px] text-muted-foreground 2xl:inline">roll {fmt(pfd.rollDeg)}° · pitch {fmt(pfd.pitchDeg)}° · {fmt(pfd.yawRateDps)}°/s</span>
+      <StatusText tone={status.tone} live>{status.text}</StatusText>
+    </>}>
+    <PfdSvg pfd={pfd} telemetry={telemetry} />
+    {!hasAttitude && <div className="pointer-events-none absolute inset-0 flex items-center justify-center"><span className="rounded-md bg-background/85 px-3 py-1.5 text-sm text-muted-foreground">{connected ? "Waiting for attitude from the Pixhawk" : "No attitude yet. Connect to the Pixhawk."}</span></div>}
+  </Panel>;
 }
 
 function PfdSvg({ pfd, telemetry }: { pfd: Pfd; telemetry: Telemetry }) {
@@ -66,8 +57,8 @@ function PfdSvg({ pfd, telemetry }: { pfd: Pfd; telemetry: Telemetry }) {
     </defs>
 
     {/* annunciators */}
-    <Annunciator x={AX} w={AW / 3} text={telemetry.mode} color={colors.green} />
-    <Annunciator x={AX + AW / 3} w={AW / 3} text={armed === null ? "---" : armed ? "ARMED" : "DISARMED"} color={armed ? colors.red : armed === null ? colors.dim : colors.green} />
+    <Annunciator x={AX} w={AW / 3} text={telemetry.mode} color={colors.text} />
+    <Annunciator x={AX + AW / 3} w={AW / 3} text={armed === null ? "---" : armed ? "ARMED" : "DISARMED"} color={armed ? colors.red : armed === null ? colors.dim : colors.text} />
     <Annunciator x={AX + (2 * AW) / 3} w={AW / 3} text={telemetry.gps === "—" ? "NO GPS" : telemetry.gps.replace(" sats", "").replace("No 3D fix", "NO 3D").toUpperCase()} color={telemetry.gps.startsWith("Fix") ? colors.green : colors.amber} />
 
     <Attitude roll={roll} pitch={pitch} />
@@ -122,13 +113,13 @@ function Attitude({ roll, pitch }: { roll: number; pitch: number }) {
           : <line key={deg} x1={x1} y1={y1} x2={x2} y2={y2} stroke={colors.text} strokeWidth={2} />;
       })}
       {/* fixed boat symbol */}
-      <g fill="#000" stroke={colors.text} strokeWidth={2}>
+      <g fill="#0d0d0f" stroke={colors.text} strokeWidth={2}>
         <path d={`M${CX - 110},${CY - 4} h66 v12 h-10 v-4 h-56 z`} />
         <path d={`M${CX + 110},${CY - 4} h-66 v12 h10 v-4 h56 z`} />
         <rect x={CX - 5} y={CY - 5} width={10} height={10} />
       </g>
     </g>
-    <rect x={AX} y={AY} width={AW} height={AH} rx={18} fill="none" stroke="#1f1f24" strokeWidth={2} />
+    <rect x={AX} y={AY} width={AW} height={AH} rx={18} fill="none" stroke="#2a2a30" strokeWidth={2} />
   </g>;
 }
 
@@ -148,10 +139,10 @@ function SpeedTape({ kn }: { kn: number | null }) {
       })}
     </g>
     {/* current value box with pointer */}
-    <path d={`M${SPEED_X - 2},${mid - 18} h${SPEED_W} l10,18 l-10,18 h-${SPEED_W} z`} fill="#000" stroke={colors.text} strokeWidth={2} />
+    <path d={`M${SPEED_X - 2},${mid - 18} h${SPEED_W} l10,18 l-10,18 h-${SPEED_W} z`} fill="#0d0d0f" stroke={colors.text} strokeWidth={2} />
     <text x={SPEED_X + SPEED_W - 10} y={mid + 7} textAnchor="end" fill={colors.text} fontSize={20} fontWeight={700}>{fmt(kn, 1)}</text>
     <text x={SPEED_X + 2} y={TAPE_Y - 10} fill={colors.magenta} fontSize={13} fontWeight={700}>KN</text>
-    <text x={SPEED_X + 2} y={TAPE_Y + TAPE_H + 20} fill={colors.green} fontSize={13} fontWeight={700}>GS {kn === null ? "---" : (kn / MPS_TO_KN).toFixed(1)} m/s</text>
+    <text x={SPEED_X + 2} y={TAPE_Y + TAPE_H + 20} fill={colors.text} fontSize={13} fontWeight={700}>GS {kn === null ? "---" : (kn / MPS_TO_KN).toFixed(1)} m/s</text>
   </g>;
 }
 
@@ -172,7 +163,7 @@ function TurnTape({ dps }: { dps: number | null }) {
     {/* needle: positive (right/starboard turn) rises above centre, negative (left/port turn) drops below */}
     <polygon points={`${TURN_X + TURN_W},${mid - v * pxPer} ${TURN_X + TURN_W - 16},${mid - v * pxPer - 7} ${TURN_X + TURN_W - 16},${mid - v * pxPer + 7}`} fill={colors.magenta} />
     <text x={TURN_X + TURN_W - 2} y={TAPE_Y - 10} textAnchor="end" fill={colors.magenta} fontSize={13} fontWeight={700}>TURN °/s</text>
-    <text x={TURN_X + TURN_W - 2} y={TAPE_Y + TAPE_H + 20} textAnchor="end" fill={colors.green} fontSize={13} fontWeight={700}>{dps === null ? "---" : `${dps > 0 ? "R" : dps < 0 ? "L" : ""} ${Math.abs(dps).toFixed(1)}`}</text>
+    <text x={TURN_X + TURN_W - 2} y={TAPE_Y + TAPE_H + 20} textAnchor="end" fill={colors.text} fontSize={13} fontWeight={700}>{dps === null ? "---" : `${dps > 0 ? "R" : dps < 0 ? "L" : ""} ${Math.abs(dps).toFixed(1)}`}</text>
   </g>;
 }
 
@@ -196,14 +187,14 @@ function CompassArc({ heading }: { heading: number | null }) {
         const label = cardinal[deg] ?? String(deg / 10);
         return <g key={deg}>
           <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={colors.text} strokeWidth={major ? 2 : 1.5} />
-          {major && <text x={tx} y={ty + 5} textAnchor="middle" fill={cardinal[deg] ? colors.green : colors.text} fontSize={cardinal[deg] ? 15 : 13} fontWeight={cardinal[deg] ? 700 : 400} transform={`rotate(${normalize(delta)} ${tx} ${ty})`}>{label}</text>}
+          {major && <text x={tx} y={ty + 5} textAnchor="middle" fill={cardinal[deg] ? colors.magenta : colors.text} fontSize={cardinal[deg] ? 15 : 13} fontWeight={cardinal[deg] ? 700 : 400} transform={`rotate(${normalize(delta)} ${tx} ${ty})`}>{label}</text>}
         </g>;
       })}
       <line x1={CX} y1={HDG_TOP} x2={CX} y2={HDG_CY - HDG_R + 60} stroke={colors.text} strokeWidth={2} />
     </g>
     <polygon points={`${CX},${HDG_TOP + 2} ${CX - 8},${HDG_TOP - 12} ${CX + 8},${HDG_TOP - 12}`} fill={colors.text} />
     <text x={CX - 14} y={HDG_TOP - 3} textAnchor="end" fill={colors.magenta} fontSize={15} fontWeight={700}>{heading === null ? "---" : `${Math.round(h) % 360}`.padStart(3, "0")} H</text>
-    <text x={CX + 14} y={HDG_TOP - 3} textAnchor="start" fill={colors.green} fontSize={12} fontWeight={700}>MAG</text>
+    <text x={CX + 14} y={HDG_TOP - 3} textAnchor="start" fill={colors.dim} fontSize={12} fontWeight={700}>MAG</text>
   </g>;
 }
 

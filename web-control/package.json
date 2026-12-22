@@ -8,6 +8,8 @@
     "build:export": "NEXT_DIST_DIR=.next-export next build",
     "start": "next start",
     "lint": "eslint .",
+    "test": "node --test tests/",
+    "mock": "node dev/mock-daemon.mjs",
     "deploy:pages": "npm run build:export && wrangler pages deploy .next-export --project-name haav-mission-control --branch main"
   },
   "dependencies": {

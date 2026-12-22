@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Scope } from "../../components/Scope";
+import { SiteNav } from "../../components/SiteNav";
 import { commandToPwm, controllerToCommand, pwmToChannels, rudderNeutralChannels, ReversePause, type BoatPwm } from "../../lib/boat-control";
 import { useGamepad } from "../../lib/gamepad";
 import { ackResults, build, decodeCommandAck, decodeGpsRawInt, decodeHeartbeat, decodeStatusText, decodeSysStatus, MAV_CMD, MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, MavlinkEncoder, MavlinkParser, messageNames, MSG, ROVER_MODE_MANUAL, type Frame } from "../../lib/mavlink";
@@ -231,7 +232,8 @@ export default function Home() {
 
   const command = controllerToCommand(controller);
 
-  return <main>
+  return <main className="legacy">
+    <SiteNav current="/direct" />
     <div className="top"><div><h1>Boat Link</h1><p>Xbox controller → Mac → Pixhawk over MAVLink</p></div><span className={`state ${connectionKind}`}>{connection}</span></div>
     <div className="controls">
       <button className="primary" onClick={connect} disabled={connected}>Connect to Pixhawk</button>
@@ -251,10 +253,10 @@ export default function Home() {
       <span className={`state ${controller.connected ? "ok" : ""}`}>{controller.connected ? controller.id : "Not detected · press any button on the controller"}</span>
     </div>
     <section className="scopes">
-      <Scope title="Left stick (forward = +1)" series={[{ name: "Y", color: "#8ee0b4", value: controller.ly }]}/>
-      <Scope title="Right stick (forward = +1)" series={[{ name: "Y", color: "#5ec8f2", value: controller.ry }]}/>
-      <Scope title="Triggers" range={[0, 1]} series={[{ name: "LT", color: "#f2a65e", value: controller.lt }, { name: "RT", color: "#e36bd0", value: controller.rt }]}/>
-      <Scope title="Boat command (after deadzone)" series={[{ name: "Left motor", color: "#8ee0b4", value: command.left }, { name: "Right motor", color: "#5ec8f2", value: command.right }, { name: "Rudder", color: "#f2a65e", value: command.rudder }]}/>
+      <Scope title="Left stick (forward = +1)" series={[{ name: "Y", color: "var(--series-left)", value: controller.ly }]}/>
+      <Scope title="Right stick (forward = +1)" series={[{ name: "Y", color: "var(--series-right)", value: controller.ry }]}/>
+      <Scope title="Triggers" range={[0, 1]} series={[{ name: "LT", color: "var(--series-lt)", value: controller.lt }, { name: "RT", color: "var(--series-rt)", value: controller.rt }]}/>
+      <Scope title="Boat command" series={[{ name: "L", color: "var(--series-left)", value: command.left }, { name: "R", color: "var(--series-right)", value: command.right }, { name: "Rud", color: "var(--series-rudder)", value: command.rudder }]}/>
     </section>
 
     <div className="section-head">
