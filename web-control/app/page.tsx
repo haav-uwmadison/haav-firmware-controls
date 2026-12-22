@@ -17,7 +17,7 @@ import { OutputPanel } from "@/components/OutputPanel";
 import { ParametersPanel } from "@/components/ParametersPanel";
 import { Panel } from "@/components/Panel";
 import { PfdPanel } from "@/components/Pfd";
-import { StatusBar, type Meta, type Tile } from "@/components/StatusBar";
+import { MetaList, StatusBar, type Meta, type Tile } from "@/components/StatusBar";
 import { armControl, armedStatus, controllerStatus, deriveAlerts, documentTitle, formatCount, hasFault, linkControl, linkStatus, outputControl, outputStatus, runSteps } from "@/components/mission-view";
 import { useCompact } from "@/components/use-compact";
 import { controllerToCommand } from "@/lib/boat-control";
@@ -116,12 +116,13 @@ export default function Home() {
   return <TooltipProvider>
     <div className="flex min-h-screen flex-col">
       <div className="sticky top-0 z-[1100]">
-        <StatusBar tiles={tiles} meta={meta} backend={backendLabel} actions={baud} armed={armed.armed} fault={fault} readOnly={compact} />
+        <StatusBar tiles={tiles} meta={compact ? [] : meta} backend={backendLabel} actions={baud} armed={armed.armed} fault={fault} readOnly={compact} />
         <AlertStack alerts={alerts} />
       </div>
       {compact
         ? <main className="m-0 flex max-w-none flex-1 flex-col gap-3 p-3">
-          <p className="m-0 rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground">Status view. Controlling the boat needs a desktop browser at least 768px wide.</p>
+          <MetaList meta={meta} className="rounded-lg border border-border bg-card px-3 py-2" />
+          <p className="m-0 rounded-lg border border-border bg-card px-3 py-2 text-xs text-muted-foreground">Status view. Controlling the boat needs a desktop browser at least 768px wide. The keys A, B, O, L still act; Armed, Output and Link stay pinned at the top, and Esc always stops output and disarms.</p>
           {outputPanel}{gps}{log}
         </main>
         : <main className="m-0 grid max-w-none flex-1 grid-cols-1 gap-4 p-4 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_380px]">
@@ -131,7 +132,7 @@ export default function Home() {
               {gps}
               <PfdPanel pfd={state.pfd} telemetry={telemetry} connected={connected} className="h-[400px]" />
             </div>
-            <Panel title="Tools" className="h-[460px]" bodyClassName="flex flex-col">
+            <Panel title="Tools" bodyClassName="flex flex-col">
               <ToolsTabs mission={mission} state={state} onRefreshParams={handleRefreshParams} />
             </Panel>
           </div>
@@ -155,6 +156,6 @@ function ToolsTabs({ mission, state, onRefreshParams }: ToolsProps) {
   return <Tabs defaultValue="esc" className="min-h-0 flex-1">
     <div className="px-4 pb-2"><TabsList aria-label="Tools"><TabsTrigger value="esc">ESC calibration</TabsTrigger><TabsTrigger value="params">Parameters</TabsTrigger></TabsList></div>
     <TabsContent value="esc" forceMount className="flex flex-col"><EscCalibrationPanel mission={mission} state={state} className="min-h-0 flex-1" /></TabsContent>
-    <TabsContent value="params" forceMount className="flex flex-col"><ParametersPanel params={state.params} connected={state.connected} vehicle={state.telemetry.vehicle} onRefresh={onRefreshParams} className="min-h-0 flex-1" /></TabsContent>
+    <TabsContent value="params" forceMount className="flex h-[420px] flex-col"><ParametersPanel params={state.params} connected={state.connected} vehicle={state.telemetry.vehicle} onRefresh={onRefreshParams} className="min-h-0 flex-1" /></TabsContent>
   </Tabs>;
 }

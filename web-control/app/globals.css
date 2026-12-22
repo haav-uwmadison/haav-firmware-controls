@@ -231,4 +231,4 @@ body { caret-color: var(--live); }
 .leaflet-control-attribution { background: color-mix(in oklab, var(--background) 80%, transparent) !important; color: var(--muted-foreground) !important; font-size: 10px; }
 .leaflet-control-attribution a { color: var(--muted-foreground) !important; }
 .leaflet-bar a { background: var(--panel-2) !important; color: var(--foreground) !important; border-color: var(--border) !important; }
-.map-tiles-dark { filter: invert(1) hue-rotate(180deg) brightness(0.72) contrast(0.95) saturate(0.6); }
+.map-tiles-dark { filter: invert(1) hue-rotate(180deg) brightness(0.72) contrast(0.95) saturate(0.3); }

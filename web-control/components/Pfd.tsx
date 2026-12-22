@@ -38,18 +38,18 @@ export function PfdPanel({ pfd, telemetry, connected, className }: Props) {
       <span className="tabular hidden font-mono text-[11px] text-muted-foreground 2xl:inline">roll {fmt(pfd.rollDeg)}° · pitch {fmt(pfd.pitchDeg)}° · {fmt(pfd.yawRateDps)}°/s</span>
       <StatusText tone={status.tone} live>{status.text}</StatusText>
     </>}>
-    <PfdSvg pfd={pfd} telemetry={telemetry} />
-    {!hasAttitude && <div className="pointer-events-none absolute inset-0 flex items-center justify-center"><span className="rounded-md bg-background/85 px-3 py-1.5 text-sm text-muted-foreground">{connected ? "Waiting for attitude from the Pixhawk" : "No attitude yet. Connect to the Pixhawk."}</span></div>}
+    <PfdSvg pfd={pfd} telemetry={telemetry} dim={!hasAttitude} />
+    {!hasAttitude && <div className="pointer-events-none absolute inset-0 flex items-center justify-center bg-background/40"><span className="rounded-lg border border-border bg-card/95 px-4 py-2 text-sm text-muted-foreground shadow-sm backdrop-blur">{connected ? "Waiting for attitude from the Pixhawk" : "No attitude yet. Connect to the Pixhawk."}</span></div>}
   </Panel>;
 }
 
-function PfdSvg({ pfd, telemetry }: { pfd: Pfd; telemetry: Telemetry }) {
+function PfdSvg({ pfd, telemetry, dim }: { pfd: Pfd; telemetry: Telemetry; dim: boolean }) {
   const roll = pfd.rollDeg ?? 0, pitch = pfd.pitchDeg ?? 0;
   const speedKn = pfd.speedMps === null ? null : pfd.speedMps * MPS_TO_KN;
   const heading = pfd.headingDeg;
   const turn = pfd.yawRateDps;
   const armed = telemetry.armed;
-  return <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet" className="h-full w-full font-mono select-none" aria-label="Primary flight display" role="img">
+  return <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="xMidYMid meet" className={`h-full w-full font-mono select-none transition-opacity ${dim ? "opacity-30" : ""}`} aria-label="Primary flight display" role="img">
     <defs>
       <clipPath id="pfd-att"><rect x={AX} y={AY} width={AW} height={AH} rx={18} /></clipPath>
       <clipPath id="pfd-speed"><rect x={SPEED_X} y={TAPE_Y} width={SPEED_W + 8} height={TAPE_H} /></clipPath>
