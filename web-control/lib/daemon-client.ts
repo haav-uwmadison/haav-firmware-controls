@@ -1,7 +1,7 @@
 // Client for mission_daemon (daemon/ at the repo root). The daemon owns the controller and the serial
 // port and streams the same MissionState shape the in-browser controller produces, so the page is
 // unchanged. Protocol (JSON text frames):
-//   daemon -> browser: {type:"hello", ...state, logs:[...], trail:[[lat,lon]...], version}
+//   daemon -> browser: {type:"hello", ...state, logs:[...], trail:[[lat,lon]...], version, proto}
 //                      {type:"state", ...state}            about 30 Hz
 //                      {type:"log", line:{id,time,kind,text}}
 //                      {type:"trail", point:[lat,lon]} | {type:"trailClear"}
@@ -15,6 +15,21 @@ import type { MissionApi } from "./mission-api";
 import { blankParams, initialMissionState, type LogLine, type MissionState, type Param, type TrailPoint } from "./mission-controller";
 
 export const DAEMON_PORT = 8765;
+/**
+ * Version of the WebSocket protocol this page speaks. The daemon reports its own as `proto` in the hello
+ * message (daemon/src/main.cpp, PROTOCOL_VERSION). Bump BOTH when a message or command changes in a way the
+ * other side cannot ignore. A mismatch (including a daemon too old to report one) refuses to start output.
+ */
+export const PROTOCOL_VERSION = 1;
+
+/** Why this page must not drive a daemon that announced `proto`, or null when they match. */
+export function protocolProblem(proto: unknown, daemonVersion = ""): string | null {
+  if (proto === PROTOCOL_VERSION) return null;
+  const who = daemonVersion ? `mission_daemon ${daemonVersion}` : "mission_daemon";
+  if (typeof proto !== "number") return `${who} is too old for this page (it does not report a protocol version). Update the daemon and restart it. Output is disabled.`;
+  if (proto < PROTOCOL_VERSION) return `${who} speaks protocol ${proto} but this page needs ${PROTOCOL_VERSION}. Update the daemon and restart it. Output is disabled.`;
+  return `${who} speaks protocol ${proto}, newer than this page (${PROTOCOL_VERSION}). Reload the page (hard refresh) to get the matching version. Output is disabled.`;
+}
 /** `?ws=<port>` on the page picks a daemon started with `--ws <port>`; otherwise the default port. */
 export function daemonUrl(): string {
   const port = typeof window === "undefined" ? null : Number(new URLSearchParams(window.location.search).get("ws"));
@@ -28,7 +43,7 @@ const RECONNECT_MS = 1000;
 /** Commands that only make the boat safer: still sent while the daemon is stale (a wedged daemon may act on them later). */
 const SAFE_WHEN_NOT_LIVE = new Set(["stopOutput", "disarm", "panic"]);
 
-type Hello = Partial<MissionState> & { type: "hello"; logs?: LogLine[]; trail?: TrailPoint[]; version?: string };
+type Hello = Partial<MissionState> & { type: "hello"; logs?: LogLine[]; trail?: TrailPoint[]; version?: string; proto?: unknown };
 
 /** Opens a short-lived socket to see whether the daemon is running. Resolves within `timeoutMs`. */
 export function probeDaemon(timeoutMs = 1500, url = daemonUrl()): Promise<boolean> {
@@ -54,6 +69,8 @@ export class DaemonClient implements MissionApi {
   private reconnect?: ReturnType<typeof setTimeout>;
   private readonly panicListeners = new Set<() => void>();
   version = "";
+  /** set from the hello message when the daemon's protocol does not match this page; blocks startOutput() */
+  protocolError: string | null = null;
 
   /**
    * `onClosed` runs when the socket closes while nothing is armed, sending or held by an ESC calibration; the page then
@@ -65,7 +82,10 @@ export class DaemonClient implements MissionApi {
   subscribe = (listener: () => void): (() => void) => { this.listeners.add(listener); return () => { this.listeners.delete(listener); }; };
 
   private set(patch: Partial<MissionState>): void {
-    this.state = { ...this.state, ...patch };
+    const next = { ...this.state, ...patch };
+    // Whatever the daemon says next, a protocol mismatch stays visible and keeps the Output control blocked.
+    if (this.protocolError) { next.startBlockedReason = this.protocolError; next.banner = this.protocolError; }
+    this.state = next;
     for (const listener of this.listeners) listener();
   }
 
@@ -118,8 +138,9 @@ export class DaemonClient implements MissionApi {
       case "hello": {
         const hello = msg as Hello;
         this.version = hello.version ?? "";
-        const { type: _type, logs, trail, version: _version, ...rest } = hello;
-        void _type; void _version;
+        this.protocolError = protocolProblem(hello.proto, this.version);
+        const { type: _type, logs, trail, version: _version, proto: _proto, ...rest } = hello;
+        void _type; void _version; void _proto;
         this.lastStateAt = Date.now();
         this.set({ ...rest, logs: logs ?? [], trail: trail ?? [], liveness: "live", stateAgeMs: 0 });
         break;
@@ -168,7 +189,10 @@ export class DaemonClient implements MissionApi {
   sendCommand(command: number, params: number[] = []): void { this.send({ name: "commandLong", command, params }); }
   connect(): void { this.send({ name: "connect" }); }
   disconnect(): void { this.send({ name: "disconnect" }); }
-  startOutput(): void { this.send({ name: "startOutput" }); }
+  startOutput(): void {
+    if (this.protocolError) return;   // the page and the daemon disagree about the protocol: do not start moving the boat
+    this.send({ name: "startOutput" });
+  }
   stopOutput(reason: string): void { this.send({ name: "stopOutput", reason }); }
   arm(): void { this.send({ name: "arm" }); }
   disarm(): void { this.send({ name: "disarm" }); }

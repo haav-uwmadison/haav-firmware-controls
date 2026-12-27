@@ -51,7 +51,7 @@ function connect(): FakeSocket {
   client.start();
   const ws = FakeSocket.all[0];
   ws.open();
-  ws.deliver({ ...stateMsg(), type: "hello", logs: [], trail: [], version: "test", telemetry: armedTelemetry(false) });
+  ws.deliver({ ...stateMsg(), type: "hello", logs: [], trail: [], version: "test", proto: 1, telemetry: armedTelemetry(false) });
   return ws;
 }
 
