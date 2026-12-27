@@ -196,36 +196,6 @@ body { caret-color: var(--live); }
 :focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { * { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
 
-/* Styles for the legacy /direct page only. Everything is scoped under .legacy: these used to be bare
-   selectors (.grid, .card, main, h2, ...) that leaked their margins and sizes into every Tailwind
-   `grid` on the dashboard. Add new page styles for other pages as Tailwind utilities, not here. */
-@layer base {
-.legacy { max-width: 1120px; margin: 0 auto; padding: 28px 20px 56px; }
-.legacy h1 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: -.01em; }
-.legacy h2 { margin: 26px 0 12px; font-size: 15px; font-weight: 600; }
-.legacy p { color: var(--muted-foreground); }
-.legacy .top, .legacy .section-head { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 16px; }
-.legacy .section-head h2 { margin: 0; }
-.legacy .state { display: inline-flex; align-items: center; min-height: 30px; padding: 4px 11px; border: 1px solid var(--border); border-radius: 999px; color: var(--muted-foreground); font-size: 13px; white-space: nowrap; }
-.legacy .state.ok { color: var(--ok-foreground); border-color: color-mix(in oklab, var(--ok) 55%, var(--border)); background: color-mix(in oklab, var(--ok) 12%, transparent); }
-.legacy .state.bad { color: var(--danger-foreground); border-color: color-mix(in oklab, var(--danger) 55%, var(--border)); background: color-mix(in oklab, var(--danger) 12%, transparent); }
-.legacy .controls { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 16px 0 22px; }
-.legacy .controls button { border: 1px solid var(--border); border-radius: 8px; padding: 8px 13px; background: var(--secondary); color: var(--foreground); }
-.legacy .controls button.primary { background: var(--primary); color: var(--primary-foreground); }
-.legacy .controls button.warn, .legacy .controls button.danger { background: color-mix(in oklab, var(--danger) 22%, transparent); border-color: color-mix(in oklab, var(--danger) 55%, var(--border)); color: var(--danger-foreground); }
-.legacy .controls button:disabled { cursor: not-allowed; opacity: .48; }
-.legacy .controls select { border: 1px solid var(--input); border-radius: 8px; padding: 7px 10px; background: var(--card); color: var(--foreground); }
-.legacy .notice { margin: 18px 0; border: 1px solid color-mix(in oklab, var(--warn) 40%, var(--border)); border-radius: 8px; padding: 12px 15px; background: color-mix(in oklab, var(--warn) 8%, var(--card)); color: var(--foreground); }
-.legacy .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 10px; margin: 16px 0 26px; }
-.legacy .scopes { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 320px), 1fr)); gap: 16px; margin: 12px 0 24px; }
-.legacy .card { min-width: 0; height: 84px; overflow: hidden; border: 1px solid var(--border); border-radius: 8px; padding: 12px 14px; background: var(--card); }
-.legacy .label { color: var(--muted-foreground); font-size: 12px; }
-.legacy .value { margin-top: 8px; overflow: hidden; color: var(--card-foreground); font-size: 17px; font-variant-numeric: tabular-nums; text-overflow: ellipsis; white-space: nowrap; }
-.legacy .muted { color: var(--muted-foreground); font-size: 13px; }
-.legacy #log { max-height: 190px; overflow: auto; border: 1px solid var(--border); border-radius: 8px; padding: 12px; background: var(--card); color: var(--muted-foreground); font: 12px/1.55 var(--font-mono), ui-monospace, monospace; white-space: pre-wrap; }
-@media (max-width: 560px) { .legacy { padding: 22px 14px 40px; } .legacy .state { white-space: normal; } }
-}
-
 /* Leaflet on the dark dashboard */
 .leaflet-container { font-family: var(--font-sans); }
 .leaflet-control-attribution { background: color-mix(in oklab, var(--background) 80%, transparent) !important; color: var(--muted-foreground) !important; font-size: 10px; }
