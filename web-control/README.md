@@ -2,27 +2,29 @@
 
 Production UI: <https://mission.haav.build>
 
-Mission Control is a Next.js static website. The main dashboard (`/`; keys: **A** arm, **B** disarm, **O** output, **L** link, **Esc** stop output and disarm; below 768px it is a read-only status view) automatically connects to the C++ `mission_daemon` on `ws://127.0.0.1:8765` when running (preferred, so Chrome background-tab throttling cannot interrupt the MAVLink loop), and falls back to in-browser Web Serial + Gamepad API otherwise. Legacy direct Web Serial (`/direct`) and Python bridge (`/agent`) interfaces are also available; use only one page/process to control the Pixhawk at a time because the serial port is exclusive.
+Mission Control is a Next.js static website. The dashboard (`/`; keys: **A** arm, **B** disarm, **O** output, **L** link, **Esc** stop output and disarm; below 768px it is a read-only status view) automatically connects to the C++ `mission_daemon` on `ws://127.0.0.1:8765` when running (preferred, so Chrome background-tab throttling cannot interrupt the MAVLink loop), and falls back to in-browser Web Serial + Gamepad API otherwise. Use only one control process at a time (the daemon, the browser fallback, or MAVProxy) because the serial port is exclusive.
+
+The older `/direct` page and the Python laptop agent (`boat_agent.py`, `/agent`) have been removed. They carried their own copies of the control and safety logic, which had drifted from the daemon's, and the agent used the same port (8765) as the daemon. Old bookmarks to `/direct` and `/agent` land on a short page that points to the dashboard.
 
 ```text
-Xbox --Bluetooth--> laptop agent --MAVLink/USB UART--> Pixhawk 6C / ArduPilot --> thrusters + rudder
-                               ^
-                               | loopback WebSocket
-                               v
-                mission.haav.build/agent (UI + telemetry)
+Xbox --Bluetooth--> mission_daemon --MAVLink/USB radio--> Pixhawk 6C / ArduPilot --> thrusters + rudder
+                          ^
+                          | loopback WebSocket (127.0.0.1:8765)
+                          v
+              mission.haav.build (dashboard: UI + telemetry)
 ```
 
-## Start the laptop agent
+## Run the daemon
 
-See [agent/README.md](agent/README.md) for venv setup. With the Xbox paired and Pixhawk adapter plugged in:
+The daemon is a C++ program that owns the Xbox controller and the Pixhawk serial port. From the repository root (macOS/Linux):
 
 ```sh
-source .venv-mavproxy314/bin/activate
-python web-control/agent/boat_agent.py --list-ports
-python web-control/agent/boat_agent.py --port /dev/cu.usbserial-D30H6SNY --baud 57600
+make run          # build and run the daemon; then open https://mission.haav.build
+make sim          # same, with a simulated boat and no serial port
+make list-ports   # show the serial ports the daemon can see
 ```
 
-The agent waits for the Pixhawk heartbeat, detects the controller, prints a fresh token, and listens on `127.0.0.1:8765`. Keep the terminal open. At <https://mission.haav.build/agent>, paste the token and choose **Connect agent**. Start control from the page; you can then switch tabs while the laptop process keeps running.
+Pass daemon options with `make run DAEMON_ARGS="--port /dev/cu.usbserial-1234 --baud 57600"`. Windows, other options and troubleshooting (including "port 8765 already in use") are in [../daemon/README.md](../daemon/README.md). Keep the terminal open while driving; the dashboard can sit in a background tab.
 
 If the Pixhawk heartbeat does not arrive, verify the serial adapter is on a MAVLink UART, TX/RX are crossed, ground is shared, and the baud matches that UART. Project TELEM1/TELEM2 settings use 57600 baud.
 
@@ -36,9 +38,9 @@ If the Pixhawk heartbeat does not arrive, verify the serial adapter is on a MAVL
 | Controller A | Set MANUAL mode and arm |
 | Controller B | Disarm |
 
-The laptop sends RC overrides at 20 Hz and a ground-station heartbeat at 1 Hz. Sticks have a 10% deadzone; motor direction reversals pause at neutral for 500 ms. Losing the Xbox controller, Pixhawk heartbeat, web socket, or stopping the agent sends neutral and requests disarm. If the laptop loses power, the Pixhawk's configured RC override timeout/failsafe is responsible for stopping propulsion.
+The laptop sends RC overrides at 20 Hz and a ground-station heartbeat at 1 Hz. Sticks have a 10% deadzone; motor direction reversals pause at neutral for 500 ms. Losing the Xbox controller sends neutral. If the laptop loses power or the link, the Pixhawk's configured RC override timeout/failsafe is responsible for stopping propulsion. See `../daemon/README.md` for the daemon's exact stop and disarm behavior.
 
-Keep props off while checking input directions and PWM. The existing direct-Web-Serial interface remains at `/`; it runs its control loop in Chrome and should not be used for background operation. Use only one control interface at a time because the serial port is exclusive.
+Keep props off while checking input directions and PWM.
 
 ## Local website development
 
@@ -47,7 +49,7 @@ npm install
 npm run dev
 ```
 
-Open <http://localhost:3000> in Chrome or Edge. Add the local origin to the agent allowlist only if developing from another host or port. The token is generated each agent start and grants local control; keep it private.
+Open <http://localhost:3000> in Chrome or Edge.
 
 ## Try every dashboard state without a boat
 
@@ -98,9 +100,7 @@ layout decision is `../.context/dashboard-redesign-plan.md`.
 | `components/LogPanel.tsx` | Filtered connection log, newest at the bottom |
 | `components/Scope.tsx`, `components/BipolarGauge.tsx` | The only custom components: a 60 Hz canvas chart and a centre-zero PWM bar |
 
-Esc stops control output and sends disarm. Page CSS for other routes must stay inside the
-`@layer base { }` block in `globals.css`, otherwise generic selectors override the dashboard's utilities.
-
+Esc stops control output and sends disarm. 
 Run the dev server with its own build directory so a concurrent `next build` cannot break it:
 
 ```

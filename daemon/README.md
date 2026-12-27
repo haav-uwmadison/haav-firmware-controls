@@ -15,9 +15,9 @@ Xbox controller ──Bluetooth──> mission_daemon ──USB radio──> Pix
 ## Run the daemon
 
 The daemon runs in a Terminal window on the laptop. Keep that window open while using the dashboard.
-It owns the Xbox controller and the Pixhawk serial port. Do **not** run MAVProxy or the Python agent at
-the same time if either one is using that serial port. You do not need to activate a Python virtual
-environment; this is the separate C++ daemon.
+It owns the Xbox controller and the Pixhawk serial port. Do **not** run MAVProxy at
+the same time if it is using that serial port. You do not need a Python virtual environment; this is a
+C++ program.
 
 From the repository root on macOS/Linux, use the root Makefile:
 
