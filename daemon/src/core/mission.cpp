@@ -112,14 +112,15 @@ void Mission::onReadRecovered(const std::string& name, const std::string& messag
 }
 
 void Mission::onController(const Controller& c) {
-  const bool pressedA = c.a && !prevA_, pressedB = c.b && !prevB_;
-  prevA_ = c.a; prevB_ = c.b;
+  const uint32_t now = io_.nowMs();
+  const PadGestures::Result gesture = gestures_.update(c.connected, c.a, c.b, now);
   s_.controller = c;
   if (c.connected) s_.controllerLost = false;
-  // A = MANUAL + arm, B = disarm, whenever the link is up (not only while sending). Edge-triggered.
+  if (isNeutral(c)) { if (!neutral_) { neutral_ = true; neutralSince_ = now; } } else neutral_ = false;
+  // Hold A (~0.7 s, never in the first second after the pad appears) = MANUAL + arm; B = disarm, instantly. Whenever the link is up.
   if (!s_.connected || s_.armPending != ArmPending::None) return;
-  if (pressedA) arm();
-  else if (pressedB) disarm();
+  if (gesture.disarm) disarm();
+  else if (gesture.arm) arm();
 }
 
 // ---- commands -----------------------------------------------------------------------------------
@@ -127,6 +128,7 @@ void Mission::onController(const Controller& c) {
 const char* Mission::startBlockedReason() const {
   if (!s_.connected) return "Connect to the Pixhawk first";
   if (!s_.controller.connected) return "Press any button on the Xbox controller first";
+  if (!neutralLongEnough(io_.nowMs())) return "Center the sticks and release the triggers first";
   return nullptr;
 }
 
@@ -134,6 +136,8 @@ void Mission::startOutput() {
   if (!io_.linkConnected()) { log("Connect to the Pixhawk before enabling control output.", LogKind::Warn); return; }
   if (!s_.controller.connected) { log("Controller not detected. Press any button on it first.", LogKind::Warn); return; }
   if (s_.sending) return;
+  // Neutral gate: held sticks must never go out in the first frame.
+  if (!neutralLongEnough(io_.nowMs())) { log("Output not started: center both sticks and release both triggers for a moment, then try again.", LogKind::Warn); return; }
   stoppedUntil_ = 0;
   s_.sending = true; s_.outputPhase = OutputPhase::Sending; s_.overridesSent = 0; s_.heartbeatsSent = 0; s_.banner.clear(); s_.controllerLost = false;
   reverseLeft_ = ReversePause{}; reverseRight_ = ReversePause{};
@@ -200,6 +204,8 @@ void Mission::setParam(const std::string& name, float value) {
 
 void Mission::sendCommandLong(uint16_t command, const std::vector<float>& params) {
   if (!s_.connected) return;
+  // DO_SET_SERVO drives a raw output (ESC calibration holds motors at 2000 us): never while the boat is armed or its state is unknown.
+  if (command == MAV_CMD_DO_SET_SERVO && s_.telemetry.armed != 0) { log("Refused set servo: the boat is armed or its armed state is unknown. Disarm first.", LogKind::Error); return; }
   float p[7] = {};
   for (size_t i = 0; i < params.size() && i < 7; i++) p[i] = params[i];
   mavlink_message_t msg;

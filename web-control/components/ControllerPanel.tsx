@@ -22,7 +22,7 @@ export function ControllerPanel({ controller, command, lost, className }: Props)
         <Scope title="Boat command" series={[{ name: "L", color: series.left, value: command.left }, { name: "R", color: series.right, value: command.right }, { name: "Rud", color: series.rudder, value: command.rudder }]} />
       </div>
       : <p className={cn("m-0 px-4 pb-4 text-sm", lost ? "text-danger-foreground" : "text-muted-foreground")}>
-        {lost ? "The controller disconnected. Reconnect it and press any button." : "Press any button on the Xbox controller to wake it. Sticks and triggers are graphed here once it is detected."}
+        {lost ? "The controller disconnected. Reconnect it and press any button." : "Press any button on the Xbox controller to wake it (the wake-up press never arms). Sticks and triggers are graphed here once it is detected."}
       </p>}
   </Panel>;
 }

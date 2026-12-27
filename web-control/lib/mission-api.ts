@@ -28,6 +28,8 @@ export interface MissionApi {
   arm(): Promise<void> | void;
   disarm(): Promise<void> | void;
   panic(): void;
+  /** Notified on every panic (Esc) before anything else, so ESC calibration can put the motor outputs back. */
+  onPanic(listener: () => void): () => void;
   /** Keyboard shortcut from the page: escape, a, b, l or o. */
   handleShortcut(key: string): void;
 }

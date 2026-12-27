@@ -46,17 +46,17 @@ export default function Home() {
     return () => window.removeEventListener("keydown", onKey);
   }, [mission]);
 
-  const armed = armedStatus({ armPending, linkPhase, armed: telemetry.armed });
+  const armed = armedStatus({ armPending, linkPhase, armed: telemetry.armed, liveness: state.liveness });
   const output = outputStatus(state.outputPhase);
   const link = linkStatus(linkPhase, state.lostSeconds);
   const pad = controllerStatus(controller.connected, state.controllerLost);
-  const alerts = deriveAlerts(state);
+  const alerts = deriveAlerts(state, backend);
   const fault = hasFault(alerts);
   const steps = runSteps(state);
   useEffect(() => { document.title = documentTitle(armed.armed, sending, fault); }, [armed.armed, sending, fault]);
 
   // Each of the three state tiles is also its control (one thing per state): Armed arms/disarms, Output starts/stops, Link connects/disconnects.
-  const control = { connected, connecting, armPending, sending, startBlockedReason, armed: telemetry.armed };
+  const control = { connected, connecting, armPending, sending, startBlockedReason, armed: telemetry.armed, liveness: state.liveness };
   const arm = armControl(control), out = outputControl(control), lnk = linkControl(control);
   const tiles: Tile[] = [
     {
@@ -87,8 +87,10 @@ export default function Home() {
     // speed and heading are on the primary display and the map; the phone view has neither, so it gets them here
     ...(compact ? [{ label: "Speed", value: telemetry.speed }, { label: "Heading", value: telemetry.heading }] : []),
   ];
-  const backendLabel = backend === "daemon" ? { label: "Daemon", tone: "ok" as const, title: `mission_daemon ${daemonVersion}`.trim() }
-    : backend === "browser" ? { label: "Browser", tone: "neutral" as const, title: "In-browser backend (Web Serial). Runs only while this tab stays in the foreground." }
+  const backendLabel = backend === "daemon" && state.liveness === "lost" ? { label: "Daemon lost", tone: "danger" as const, title: "The connection to mission_daemon is gone. Reconnecting." }
+    : backend === "daemon" && state.liveness === "stale" ? { label: "Daemon not responding", tone: "danger" as const, title: "mission_daemon has stopped sending state." }
+    : backend === "daemon" ? { label: "Daemon", tone: "ok" as const, title: `mission_daemon ${daemonVersion}`.trim() }
+    : backend === "browser" ? { label: "Browser backend", tone: "warn" as const, title: "In-browser backend (Web Serial), no daemon found. Output stops if this tab is hidden or closed." }
     : { label: "Looking for daemon…", tone: "idle" as const, title: "Looking for mission_daemon on localhost" };
   const diagnostics: Diag[] = [
     { label: "Vehicle", value: telemetry.vehicle },

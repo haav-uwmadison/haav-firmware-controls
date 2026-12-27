@@ -2,7 +2,8 @@
 // Pure functions, no React and no side effects, so they can be unit tested in Node (tests/mission-view.test.ts).
 // Nothing here sends a command: the page maps a control's `kind` to the same MissionApi call it always made.
 
-import type { ArmPending, LinkPhase, MissionState, OutputPhase } from "@/lib/mission-controller";
+import type { Backend } from "@/lib/mission-api";
+import type { ArmPending, Liveness, LinkPhase, MissionState, OutputPhase } from "@/lib/mission-controller";
 
 export type Tone = "ok" | "warn" | "danger" | "idle" | "neutral";
 export type Status = { label: string; tone: Tone };
@@ -32,8 +33,10 @@ export function outputStatus(phase: OutputPhase): Status {
   }
 }
 
-export type ArmedInput = { armPending: ArmPending; linkPhase: LinkPhase; armed: boolean | null };
-export function armedStatus({ armPending, linkPhase, armed }: ArmedInput): Status & { armed: boolean } {
+export type ArmedInput = { armPending: ArmPending; linkPhase: LinkPhase; armed: boolean | null; liveness?: Liveness };
+export function armedStatus({ armPending, linkPhase, armed, liveness = "live" }: ArmedInput): Status & { armed: boolean } {
+  // A daemon that has gone quiet cannot say whether the boat is armed; keep the armed edge on so nobody reads this as safe.
+  if (liveness !== "live") return { label: "Unknown", tone: "danger", armed: armed === true };
   if (armPending === "arm") return { label: "Arming…", tone: "warn", armed: false };
   if (armPending === "disarm") return { label: "Disarming…", tone: "warn", armed: false };
   if (linkPhase === "lost" && armed !== null) return { label: "Unknown", tone: "warn", armed: false };
@@ -51,29 +54,38 @@ export function controllerStatus(connected: boolean, lost: boolean): Status {
 export type ArmControl = { kind: "arm" | "disarm"; disabled: boolean };
 export type OutputControl = { kind: "start" | "stop"; disabled: boolean; blockedReason: string | null };
 export type LinkControl = { kind: "connect" | "disconnect"; disabled: boolean };
-type ControlInput = Pick<MissionState, "connected" | "connecting" | "armPending" | "sending" | "startBlockedReason"> & { armed: boolean | null };
+type ControlInput = Pick<MissionState, "connected" | "connecting" | "armPending" | "sending" | "startBlockedReason"> & { armed: boolean | null; liveness?: Liveness };
 
+/**
+ * While the daemon is stale or lost nothing new may start: arm, start and connect are disabled. Disarm, stop and the
+ * Esc key stay on (they only make the boat safer, and a wedged daemon may still act on them).
+ */
 export function armControl(s: ControlInput): ArmControl {
+  const quiet = (s.liveness ?? "live") !== "live";
   return s.armed
     ? { kind: "disarm", disabled: !s.connected || !!s.armPending }
-    : { kind: "arm", disabled: !s.connected || !!s.armPending || s.armed === null };
+    : { kind: "arm", disabled: quiet || !s.connected || !!s.armPending || s.armed === null };
 }
 export function outputControl(s: ControlInput): OutputControl {
-  return s.sending
-    ? { kind: "stop", disabled: false, blockedReason: null }
-    : { kind: "start", disabled: !!s.startBlockedReason, blockedReason: s.startBlockedReason };
+  if (s.sending) return { kind: "stop", disabled: false, blockedReason: null };
+  const reason = (s.liveness ?? "live") !== "live" ? "The daemon is not responding" : s.startBlockedReason;
+  return { kind: "start", disabled: !!reason, blockedReason: reason };
 }
 export function linkControl(s: ControlInput): LinkControl {
-  return s.connected ? { kind: "disconnect", disabled: false } : { kind: "connect", disabled: s.connecting };
+  const quiet = (s.liveness ?? "live") !== "live";
+  return s.connected ? { kind: "disconnect", disabled: quiet } : { kind: "connect", disabled: quiet || s.connecting };
 }
 
 // ---- alerts ------------------------------------------------------------------------------------
 export type Alert = { id: string; tone: "warn" | "danger"; title: string; detail?: string };
-type AlertInput = Pick<MissionState, "banner" | "linkPhase" | "lostSeconds" | "controllerLost" | "outputPhase">;
+type AlertInput = Pick<MissionState, "banner" | "linkPhase" | "lostSeconds" | "controllerLost" | "outputPhase"> & Partial<Pick<MissionState, "liveness" | "stateAgeMs">>;
 
 /** Everything that needs the operator's attention, most severe first. Quiet when nothing is wrong. */
-export function deriveAlerts(s: AlertInput): Alert[] {
+export function deriveAlerts(s: AlertInput, backend?: Backend): Alert[] {
   const alerts: Alert[] = [];
+  if (s.liveness === "lost") alerts.push({ id: "daemon", tone: "danger", title: "Daemon lost", detail: "The boat may still be armed or sending. Controls are disabled except stop and disarm. Restart mission_daemon; this page reconnects by itself." });
+  else if (s.liveness === "stale") alerts.push({ id: "daemon", tone: "danger", title: `Daemon not responding for ${((s.stateAgeMs ?? 0) / 1000).toFixed(1)} s`, detail: "What this page shows may be out of date. Controls are disabled except stop and disarm." });
+  if (backend === "browser") alerts.push({ id: "backend", tone: "warn", title: "In-browser backend: mission_daemon not found", detail: "Output stops if this tab is hidden or closed. Start mission_daemon for the full protections." });
   if (s.banner) alerts.push({ id: "banner", tone: s.outputPhase === "error" ? "danger" : s.controllerLost ? "danger" : "warn", title: s.banner });
   switch (s.linkPhase) {
     case "lost": alerts.push({ id: "link", tone: "danger", title: `Pixhawk heartbeat lost for ${s.lostSeconds} s`, detail: "Armed state is unknown until it returns." }); break;
@@ -96,9 +108,9 @@ export type Step = { label: string; done: boolean; hint: string };
 export function runSteps(s: StepInput): Step[] {
   return [
     { label: "Link", done: s.connected && s.linkPhase === "heartbeat", hint: s.connected ? "Waiting for the Pixhawk heartbeat" : "Press L to connect to the Pixhawk" },
-    { label: "Controller", done: s.controller.connected, hint: "Press any button on the Xbox controller" },
-    { label: "Arm", done: s.telemetry.armed === true, hint: "Press A to set MANUAL and arm" },
-    { label: "Output", done: s.sending, hint: "Press O to start the 20 Hz control output" },
+    { label: "Controller", done: s.controller.connected, hint: "Press any button on the Xbox controller to wake it (it will not arm)" },
+    { label: "Arm", done: s.telemetry.armed === true, hint: "Hold A on the controller for a second to set MANUAL and arm" },
+    { label: "Output", done: s.sending, hint: "Center both sticks, release the triggers, then press O to start the 20 Hz control output" },
   ];
 }
 export const nextStep = (steps: Step[]): Step | null => steps.find(step => !step.done) ?? null;

@@ -106,3 +106,15 @@ Run the dev server with its own build directory so a concurrent `next build` can
 ```
 NEXT_DIST_DIR=.next-dev npm run dev
 ```
+
+## Arming, output and liveness rules
+
+Both backends (the daemon and the in-browser fallback) follow the same rules:
+
+- **Neutral gate:** output starts only after both driving sticks have been inside the deadzone and both triggers at rest for 300 ms. Otherwise the Output tile says why it is blocked and **O** does nothing.
+- **Arming gesture:** **A** is ignored for 1 s after the controller appears (the wake-up press never arms); then arming needs **A** held about 0.7 s. **B** (disarm) and **Esc** are always instant, including in that first second. The keyboard keys are unchanged.
+- **ESC calibration:** **Esc**, a lost link or a detected arm abort the calibration and put the motor functions back (after a lost link, as soon as the link and parameters return). The daemon refuses `DO_SET_SERVO` while armed.
+- **Liveness:** if the daemon's state is older than 500 ms the page shows a red banner and disables Arm, Start and Link (Stop, Disarm and **Esc** stay on). If the daemon is lost while the boat is armed, sending or holding ESC outputs, the page says **Daemon lost** and keeps reconnecting instead of switching to the in-browser backend.
+- **In-browser backend:** a banner is shown whenever it is in use. It stops output (neutral and disarm) when the tab is hidden or the page is closing, when controller input is older than 250 ms, and on dispose.
+
+Tests: `npm test` (`tests/mission-controller.test.ts`, `esc-calibration.test.ts`, `daemon-client.test.ts`; the daemon's rules are in `daemon/tests/`).
