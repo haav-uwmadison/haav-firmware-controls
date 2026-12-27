@@ -35,7 +35,7 @@ If the Pixhawk heartbeat does not arrive, verify the serial adapter is on a MAVL
 | Left stick vertical | RC1 / left thruster |
 | Right stick vertical | RC3 / right thruster |
 | RT minus LT | RC6 / rudder |
-| Controller A | Set MANUAL mode and arm |
+| Controller A (hold about 0.7 s) | Set MANUAL mode and arm; see "Arming, output and liveness rules" below |
 | Controller B | Disarm |
 
 The laptop sends RC overrides at 20 Hz and a ground-station heartbeat at 1 Hz. Sticks have a 10% deadzone; motor direction reversals pause at neutral for 500 ms. Losing the Xbox controller sends neutral. If the laptop loses power or the link, the Pixhawk's configured RC override timeout/failsafe is responsible for stopping propulsion. See `../daemon/README.md` for the daemon's exact stop and disarm behavior.
