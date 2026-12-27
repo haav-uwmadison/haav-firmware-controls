@@ -5,8 +5,9 @@ name: CI
 # Merging to main is what deploys the site (deploy-mission.yml), which repeats the web checks as its own gate.
 #
 # Job names (these are what branch protection lists as required checks, see docs/branch-protection.md):
-#   Web checks · Daemon (Linux x64) · Daemon (macOS Apple Silicon) · Daemon (Windows x64)
-# "Preview deploy" is informational and is not meant to be required.
+#   Required: Web checks · Daemon (Linux x64) · Daemon (Windows x64)
+#   Runs but is not required (its runner queue stalls for 15+ minutes): Daemon (macOS Apple Silicon)
+#   Informational: Preview deploy
 
 on:
   pull_request:

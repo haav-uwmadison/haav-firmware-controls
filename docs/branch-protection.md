@@ -1,52 +1,76 @@
-# Branch protection for `main` (prepared, not applied)
+# Branch protection for `main` (decided, not yet applied)
 
-Merging to `main` deploys mission.haav.build, so `main` should only change through a pull request that passed CI. This page holds the exact settings so that someone with admin rights can apply them in a few minutes. **Nothing here has been applied.** Apply it only after the CI workflow (`.github/workflows/ci.yml`) has run on `main` at least once, because GitHub can only require a check it has seen.
+Merging to `main` deploys mission.haav.build, so `main` only changes through a pull request that passed CI. The team chose the settings below. **They are applied by an admin right after the pull request that adds `.github/workflows/ci.yml` is merged**: before that, `main` has no CI workflow to require, and requiring checks no pull request can produce would block every merge. Until then `main` is unprotected.
 
-## Required status checks (job names)
-
-From `.github/workflows/ci.yml`:
-
-- `Web checks`
-- `Daemon (Linux x64)`
-- `Daemon (macOS Apple Silicon)`
-- `Daemon (Windows x64)`
-
-Not required: `Preview deploy` (it needs Cloudflare secrets and is skipped for fork pull requests). `Build mission_daemon` and `Deploy Mission to Cloudflare Pages` are separate workflows that run on push, not on pull requests, so they are not PR checks.
-
-## Settings
-
-GitHub → repository → **Settings** → **Branches** → **Add branch ruleset** (or classic rule) for `main`:
+## What is enforced
 
 | Setting | Value |
 |---|---|
 | Require a pull request before merging | on |
-| Required approvals | 1 (see the note on who can approve) |
-| Dismiss stale approvals when new commits are pushed | on |
-| Require review from Code Owners | on (after `CODEOWNERS` is added, below) |
-| Require status checks to pass | on, with the four checks above |
+| Required approving reviews | **none** (0) |
+| Require review from Code Owners | **off** |
+| Require status checks to pass | on, with the three checks below |
 | Require branches to be up to date before merging | on |
-| Require conversation resolution | on |
 | Block force pushes | on |
-| Restrict deletions | on |
-| Do not allow bypassing the above settings | on (admins included) — or leave bypass for admins if you want an emergency path; see the note |
+| Block deletion of `main` | on |
+| Applies to admins too | on (see "Emergencies") |
 
-## CODEOWNERS
+No approval is required, so anyone with write access can merge their own pull request once the checks pass. The pull request and the checks are the gate; review is by choice.
 
-Add `.github/CODEOWNERS` (not added by this pull request, because it would start requesting reviews from the listed people the moment it merges). Proposed content; replace the handles with the people who should review safety code:
+## Required status checks
+
+Job names from `.github/workflows/ci.yml`, exactly as GitHub shows them:
+
+- `Web checks`
+- `Daemon (Linux x64)`
+- `Daemon (Windows x64)`
+
+**Not required, on purpose:**
+
+- `Daemon (macOS Apple Silicon)` still runs on every pull request and its result is visible, but it is not required. GitHub's macOS runners keep stalling in the queue for 15 minutes or more (it has been cancelled with no steps run, then passed on a re-run), and a required check that never starts would block every merge. If the job fails, look at it before merging. Make it required later if the runner becomes reliable.
+- `Preview deploy` needs the Cloudflare secrets and is skipped for pull requests from forks.
+- The `Build mission_daemon` jobs (`Linux x64`, `macOS (Apple Silicon)`, `Windows x64`) are a separate workflow that builds release binaries only when `daemon/**` changes, so they cannot be required.
+
+## Applying it
+
+An admin, right after `ci.yml` is on `main`. (`ci.yml` runs on pull requests, not on pushes to `main`, so GitHub learns the check names from pull-request runs; the PR that adds it has already produced them.)
+
+```sh
+gh api -X PUT repos/haav-uwmadison/haav-firmware-controls/branches/main/protection --input - <<'JSON'
+{
+  "required_status_checks": { "strict": true, "contexts": ["Web checks", "Daemon (Linux x64)", "Daemon (Windows x64)"] },
+  "enforce_admins": true,
+  "required_pull_request_reviews": { "required_approving_review_count": 0, "require_code_owner_reviews": false, "dismiss_stale_reviews": false },
+  "restrictions": null,
+  "allow_force_pushes": false,
+  "allow_deletions": false
+}
+JSON
+```
+
+Or in the web UI: **Settings → Branches → Add rule** for `main` with the table above. Check the result with `gh api repos/haav-uwmadison/haav-firmware-controls/branches/main/protection`.
+
+Verify after applying: a direct `git push origin main` is rejected, a force push is rejected, and a pull request cannot be merged until the three checks pass and the branch is up to date.
+
+## Emergencies
+
+"Applies to admins too" means nobody can push straight to `main`, including admins. If CI itself is broken and a fix must go in, an admin can untick "Do not allow bypassing" (or remove the rule) for the length of the merge and put it back. To undo a bad deploy without touching `main`, use `rollback.md` (Cloudflare dashboard rollback).
+
+## CODEOWNERS (not added)
+
+No `.github/CODEOWNERS` is committed and Code Owners review is off. A CODEOWNERS file only matters when review is required, and committing one would start requesting reviews from the listed people. If the team later wants review on the safety code, add it together with the required-review setting. Proposed content:
 
 ```
-# Safety-relevant code: arming, output, the daemon.
 /daemon/                 @MarMar888 @aw-0 @rdrahozal
 /web-control/lib/        @MarMar888 @aw-0 @rdrahozal
-# The pipeline that deploys the site.
 /.github/                @MarMar888 @aw-0 @rdrahozal
 ```
 
 Every handle must have write access, or GitHub ignores the line.
 
-## Who can approve today
+## Who has access
 
-Collaborators at the time of writing (read with `gh api repos/haav-uwmadison/haav-firmware-controls/collaborators`):
+Read with `gh api repos/haav-uwmadison/haav-firmware-controls/collaborators` at the time of writing:
 
 | Login | Permission |
 |---|---|
@@ -56,12 +80,8 @@ Collaborators at the time of writing (read with `gh api repos/haav-uwmadison/haa
 | whennen | write |
 | patrickgrunklee | read |
 
-The repository is not run by one person, so **requiring 1 approving review will not lock anyone out**: there are always other people who can approve. A pull request author cannot approve their own pull request, so every merge needs a second person. Three admins can approve each other's pull requests, which is the intent.
-
-If the team ever shrinks to one writer, the approval requirement would block that person's own PRs. In that case lower "Required approvals" to 0 and keep the required checks, rather than letting an admin bypass the rule routinely.
-
 ## Notes
 
-- GitHub Free for organisations does not offer rulesets or required checks on private repositories, but this repository is **public**, so they are available.
-- Actions secrets are available to pull requests from branches in this repository (the preview deploy uses them) but never to fork pull requests. Anyone with write access can therefore run workflow code with those secrets. With branch protection on, the deploy token should be limited to *Cloudflare Pages: Edit* (as documented), and for stricter control move the two secrets into a GitHub **Environment** named `cloudflare-preview` with required reviewers, then add `environment: cloudflare-preview` to the preview job. That needs a repository setting change and is not done here.
-- Under **Settings → Actions → General**, set "Workflow permissions" to read-only (the default here) and keep "Allow GitHub Actions to create and approve pull requests" off.
+- Rulesets and required checks are available because this repository is **public**.
+- Actions secrets are available to pull requests from branches in this repository (the preview deploy uses them) but never to fork pull requests. Anyone with write access can therefore run workflow code with those secrets. Keep the deploy token limited to *Cloudflare Pages: Edit*. For stricter control, move the two secrets into a GitHub **Environment** named `cloudflare-preview` with required reviewers and add `environment: cloudflare-preview` to the preview job. That is a repository setting change and is not done here.
+- Under **Settings → Actions → General**, keep "Workflow permissions" read-only and "Allow GitHub Actions to create and approve pull requests" off.
