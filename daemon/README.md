@@ -63,8 +63,9 @@ You do not need `make web` when using the hosted dashboard. For local frontend d
    this can take a few minutes. Later runs reuse the build. Leave this Terminal window open.
 5. In Chrome, open <https://mission.haav.build>. The dashboard should detect the local daemon and show
    the Backend readout as connected. Use the dashboard's Link control to connect the radio, then verify
-   the controller and telemetry before enabling Output. Press **A** to arm, **B** to disarm, and **Esc**
-   to stop output and disarm.
+   the controller and telemetry before enabling Output. To arm, **hold A on the controller for about
+   a second**; **B** disarms at once, and **Esc** stops output and disarms. Center the sticks and release
+   the triggers before pressing **O** to start output.
 6. To stop the daemon, return to its Terminal window and press **Control-C**.
 
 ### Windows
@@ -83,7 +84,8 @@ You do not need `make web` when using the hosted dashboard. For local frontend d
    The first run builds the program and can take a few minutes. Keep PowerShell open while using the
    dashboard. Open <https://mission.haav.build> in Chrome. Confirm the Backend readout shows connected,
    use Link to connect the radio, and verify telemetry and controller input before enabling Output.
-   Press **A** to arm, **B** to disarm, and **Esc** to stop output and disarm.
+   To arm, hold **A** on the controller for about a second; **B** disarms at once and **Esc** stops
+   output and disarms. Center the sticks and release the triggers before pressing **O**.
 5. To stop the daemon, return to PowerShell and press **Ctrl-C**.
 
 ### Try it without the boat
@@ -145,6 +147,16 @@ The state JSON uses the same field names as `web-control/lib/mission-controller.
 client is `web-control/lib/daemon-client.ts`.
 
 ## Safety behaviour
+
+Arming and output rules (the in-browser controller follows the same ones):
+
+- **Output starts only from rest.** Both driving sticks must be inside the deadzone and both triggers
+  released for 300 ms, or the start is refused.
+- **Deliberate arming.** Every controller button is ignored for 1 s after the controller appears, so the
+  press that wakes it never arms. After that, arming needs a fresh press of **A** held for 0.7 s. **B**
+  (disarm) and Esc are instant.
+- **No servo writes while armed.** `MAV_CMD_DO_SET_SERVO` (used by ESC calibration to hold the motor
+  outputs) is refused while the boat is armed or its armed state is unknown.
 
 Same as the in-browser controller and the ESP32 firmware: losing the controller sends neutral and a
 disarm; stopping output sends one neutral frame and the Pixhawk's RC failsafe takes over after

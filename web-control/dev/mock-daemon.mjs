@@ -13,6 +13,8 @@
 //   GET /scenario/<idle|connected|ready|driving|failsafe|link-lost|gps>   jump to a state
 //   GET /flag/gps/1                   give the boat a GPS fix and a trail
 //   GET /flag/controller/<0|1>        plug / unplug the (fake) Xbox controller; unplugging while sending is the failsafe
+//   GET /flag/freeze/<0|1>             stop (1) or resume (0) the 30 Hz state stream while keeping sockets open: a wedged daemon
+//   GET /flag/kick                     close every dashboard socket (the daemon "crashes"; the dashboard may reconnect at once)
 //   GET /commands                      JSON list of commands received since the last reset
 //   GET /reset                         back to idle, clear the command list
 // It never opens a serial port and never talks to hardware.
@@ -46,6 +48,7 @@ let commands = [];
 let logId = 0, ackSeq = 0, t0 = Date.now();
 const timers = new Set();
 const clients = new Set();
+let frozen = false;
 
 const later = (ms, fn) => { const h = setTimeout(() => { timers.delete(h); fn(); }, ms); timers.add(h); };
 const clearTimers = () => { for (const h of timers) clearTimeout(h); timers.clear(); };
@@ -222,6 +225,8 @@ function handle(cmd) {
       log("info", `Set ${cmd.param} = ${cmd.value}`); break;
     }
     case "commandLong":
+      // Like the real daemon: DO_SET_SERVO (ESC calibration) is refused while the boat is armed or its state is unknown.
+      if (Number(cmd.command) === 183 && S.telemetry.armed !== false) { log("error", "Refused set servo: the boat is armed or its armed state is unknown. Disarm first."); break; }
       push({ lastAck: { command: Number(cmd.command), result: 0, seq: ++ackSeq } }); log("info", `Sent command ${cmd.command}`); break;
   }
 }
@@ -237,7 +242,7 @@ setInterval(() => {
   if (S.connected && S.linkPhase === "heartbeat") { S.frames += 3; S.bytesIn += 90; }
   if (S.connected && S.linkPhase === "lost") S.lostSeconds = Math.max(7, S.lostSeconds);
   S.startBlockedReason = !S.connected ? "Connect to the Pixhawk first" : !S.controller.connected ? "Press any button on the Xbox controller first" : null;
-  broadcast({ type: "state", ...wire() });
+  if (!frozen) broadcast({ type: "state", ...wire() });
 }, 33);
 
 // ---- server --------------------------------------------------------------------------------------
@@ -249,6 +254,8 @@ const server = createServer((req, res) => {
   if (parts[0] === "reset") { scenario("idle"); commands = []; return reply({ ok: true }); }
   if (parts[0] === "scenario" && parts[1]) { scenario(parts[1]); broadcast(hello()); return reply({ ok: true, scenario: parts[1] }); }
   if (parts[0] === "flag" && parts[1] === "controller") { plugController(parts[2] === "1"); return reply({ ok: true }); }
+  if (parts[0] === "flag" && parts[1] === "freeze") { frozen = parts[2] === "1"; return reply({ ok: true, frozen }); }
+  if (parts[0] === "flag" && parts[1] === "kick") { for (const c of clients) c.destroy(); clients.clear(); return reply({ ok: true }); }
   if (parts[0] === "flag" && parts[1] === "gps") { addGps(); broadcast({ type: "hello", ...wire(), logs, trail, params, version: "mock" }); return reply({ ok: true }); }
   reply("HAAV mission mock daemon (dev only)\n", "text/plain");
 });

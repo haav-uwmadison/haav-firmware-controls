@@ -10,6 +10,7 @@
 //                      {name:"setMotorSpan", span} | {name:"setMotorReverse", motor:"left"|"right", reverse} | {name:"setBaud", baud}
 //                      {name:"setParam", param, value} | {name:"commandLong", command, params:[...]}
 
+import { escCalibrationPending } from "./esc-calibration";
 import type { MissionApi } from "./mission-api";
 import { blankParams, initialMissionState, type LogLine, type MissionState, type Param, type TrailPoint } from "./mission-controller";
 
@@ -20,6 +21,12 @@ export function daemonUrl(): string {
   return `ws://127.0.0.1:${port && Number.isInteger(port) && port > 0 && port < 65536 ? port : DAEMON_PORT}`;
 }
 const LOG_LIMIT = 200;
+/** No state for this long and the page stops trusting (and stops driving from) what it shows. */
+export const STATE_STALE_MS = 500;
+const WATCHDOG_MS = 100;
+const RECONNECT_MS = 1000;
+/** Commands that only make the boat safer: still sent while the daemon is stale (a wedged daemon may act on them later). */
+const SAFE_WHEN_NOT_LIVE = new Set(["stopOutput", "disarm", "panic"]);
 
 type Hello = Partial<MissionState> & { type: "hello"; logs?: LogLine[]; trail?: TrailPoint[]; version?: string };
 
@@ -42,8 +49,16 @@ export class DaemonClient implements MissionApi {
   private readonly listeners = new Set<() => void>();
   private ws: WebSocket | null = null;
   private disposed = false;
+  private lastStateAt = 0;
+  private watchdog?: ReturnType<typeof setInterval>;
+  private reconnect?: ReturnType<typeof setTimeout>;
+  private readonly panicListeners = new Set<() => void>();
   version = "";
 
+  /**
+   * `onClosed` runs when the socket closes while nothing is armed, sending or held by an ESC calibration; the page then
+   * falls back to the in-browser backend. If the boat may be moving, the client instead reports "lost" and reconnects.
+   */
   constructor(private readonly url = daemonUrl(), private readonly onClosed?: () => void) {}
 
   getState = (): MissionState => this.state;
@@ -57,15 +72,44 @@ export class DaemonClient implements MissionApi {
   start(): void {
     const ws = new WebSocket(this.url);
     this.ws = ws;
-    ws.onmessage = event => this.onMessage(String(event.data));
-    ws.onclose = () => { this.ws = null; if (!this.disposed) this.onClosed?.(); };
+    ws.onmessage = event => { if (this.ws === ws) this.onMessage(String(event.data)); };
+    ws.onclose = () => {
+      if (this.ws !== ws) return;
+      this.ws = null;
+      if (this.disposed) return;
+      if (this.holdsBoat()) {
+        // Armed, sending or holding motor outputs: do not quietly swap to another backend. Say so and keep looking for the daemon.
+        this.set({ liveness: "lost", stateAgeMs: this.lastStateAt ? Date.now() - this.lastStateAt : 0 });
+        this.reconnect = setTimeout(() => { this.reconnect = undefined; if (!this.disposed) this.start(); }, RECONNECT_MS);
+      } else this.onClosed?.();
+    };
     ws.onerror = () => ws.close();
+    this.watchdog ??= setInterval(() => this.checkLiveness(), WATCHDOG_MS);
   }
 
   dispose(): void {
     this.disposed = true;
+    clearInterval(this.watchdog); this.watchdog = undefined;
+    clearTimeout(this.reconnect); this.reconnect = undefined;
     this.ws?.close(); this.ws = null;
   }
+
+  /** The boat may be moving or have its motor outputs held, so losing the daemon is an alarm, not a reason to switch backends. */
+  private holdsBoat(): boolean {
+    const s = this.state;
+    return s.sending || s.telemetry.armed === true || escCalibrationPending();
+  }
+
+  /** State-age watchdog: a daemon that keeps its socket open but stops sending state (wedged loop) is as bad as a dead one. */
+  private checkLiveness(): void {
+    if (this.disposed || !this.ws || this.ws.readyState !== WebSocket.OPEN || !this.lastStateAt) return;
+    const age = Date.now() - this.lastStateAt;
+    if (age <= STATE_STALE_MS) return;
+    const rounded = Math.floor(age / WATCHDOG_MS) * WATCHDOG_MS;
+    if (this.state.liveness !== "stale" || this.state.stateAgeMs !== rounded) this.set({ liveness: "stale", stateAgeMs: rounded });
+  }
+
+  onPanic(listener: () => void): () => void { this.panicListeners.add(listener); return () => { this.panicListeners.delete(listener); }; }
 
   private onMessage(text: string): void {
     let msg: Record<string, unknown>;
@@ -76,13 +120,15 @@ export class DaemonClient implements MissionApi {
         this.version = hello.version ?? "";
         const { type: _type, logs, trail, version: _version, ...rest } = hello;
         void _type; void _version;
-        this.set({ ...rest, logs: logs ?? [], trail: trail ?? [] });
+        this.lastStateAt = Date.now();
+        this.set({ ...rest, logs: logs ?? [], trail: trail ?? [], liveness: "live", stateAgeMs: 0 });
         break;
       }
       case "state": {
         const { type: _type, ...rest } = msg as Partial<MissionState> & { type: string };
         void _type;
-        this.set(rest);
+        this.lastStateAt = Date.now();
+        this.set({ ...rest, liveness: "live", stateAgeMs: 0 });
         break;
       }
       case "log": {
@@ -109,6 +155,7 @@ export class DaemonClient implements MissionApi {
   }
 
   private send(command: Record<string, unknown>): void {
+    if (this.state.liveness !== "live" && !SAFE_WHEN_NOT_LIVE.has(String(command.name))) return;   // no new motion while the daemon's state cannot be trusted
     if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(command));
   }
 
@@ -125,7 +172,7 @@ export class DaemonClient implements MissionApi {
   stopOutput(reason: string): void { this.send({ name: "stopOutput", reason }); }
   arm(): void { this.send({ name: "arm" }); }
   disarm(): void { this.send({ name: "disarm" }); }
-  panic(): void { this.send({ name: "panic" }); }
+  panic(): void { for (const listener of this.panicListeners) listener(); this.send({ name: "panic" }); }
   /** Same key map as MissionController.handleShortcut, decided from the daemon's last state. */
   handleShortcut(key: string): void {
     const s = this.state;

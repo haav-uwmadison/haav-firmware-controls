@@ -181,7 +181,10 @@ class Mission {
   bool haveTrail_ = false;
   TrailPoint lastTrail_;
   uint32_t lastTrailAt_ = 0;
-  bool prevA_ = false, prevB_ = false;
+  PadGestures gestures_;
+  bool neutral_ = false;          // sticks and triggers at rest right now
+  uint32_t neutralSince_ = 0;     // since when (valid while neutral_)
+  bool neutralLongEnough(uint32_t now) const { return neutral_ && now - neutralSince_ >= NEUTRAL_HOLD_MS; }
 
   // timers (all expressed as "next due" or "deadline" in nowMs)
   uint32_t nextLoopAt_ = 0, nextRudderAt_ = 0, nextWatchdogAt_ = 0, nextLastMessageAt_ = 0;

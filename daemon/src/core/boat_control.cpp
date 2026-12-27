@@ -14,6 +14,10 @@ float applyDeadzone(float value) {
   return (value - sign * DEADZONE) / (1.0f - DEADZONE);
 }
 
+bool isNeutral(const Controller& c) {
+  return c.connected && std::fabs(c.ly) < DEADZONE && std::fabs(c.ry) < DEADZONE && c.lt < TRIGGER_REST && c.rt < TRIGGER_REST;
+}
+
 Command controllerToCommand(const Controller& c) {
   Command cmd;
   if (!c.connected) return cmd;
@@ -53,6 +57,19 @@ float ReversePause::apply(float command, uint32_t nowMs) {
   atNeutral_ = false;
   lastDirection_ = direction;
   return command;
+}
+
+PadGestures::Result PadGestures::update(bool connected, bool a, bool b, uint32_t nowMs) {
+  Result r;
+  if (!connected) { connected_ = false; prevA_ = prevB_ = holdingA_ = aFired_ = false; return r; }
+  if (!connected_) { connected_ = true; appearedAt_ = nowMs; }
+  if (nowMs - appearedAt_ < PAD_WAKE_IGNORE_MS) { prevA_ = a; prevB_ = b; holdingA_ = aFired_ = false; return r; }
+  if (a && !prevA_) { holdingA_ = true; aSince_ = nowMs; aFired_ = false; }
+  if (!a) { holdingA_ = false; aFired_ = false; }
+  r.disarm = b && !prevB_;
+  prevA_ = a; prevB_ = b;
+  if (a && holdingA_ && !aFired_ && nowMs - aSince_ >= ARM_HOLD_MS) { aFired_ = true; r.arm = true; }
+  return r;
 }
 
 void pwmToChannels(const Pwm& p, uint16_t out[8]) {

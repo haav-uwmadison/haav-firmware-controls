@@ -3,7 +3,7 @@
 // and calls the public methods. Everything time- or browser-dependent is injected or started lazily so
 // this class can be constructed during server rendering and unit tested in Node.
 
-import { applyMotorReverse, commandToPwm, controllerToCommand, DEFAULT_MOTOR_SPAN, MAX_MOTOR_SPAN, MIN_MOTOR_SPAN, noMotorReverse, pwmToChannels, rudderNeutralChannels, ReversePause, type BoatPwm, type MotorReverse } from "./boat-control";
+import { applyMotorReverse, commandToPwm, controllerToCommand, DEFAULT_MOTOR_SPAN, INPUT_STALE_MS, isNeutral, MAX_MOTOR_SPAN, MIN_MOTOR_SPAN, NEUTRAL_HOLD_MS, noMotorReverse, PadGestures, pwmToChannels, rudderNeutralChannels, ReversePause, type BoatPwm, type MotorReverse } from "./boat-control";
 import { noController, type ControllerState } from "./gamepad";
 import { ackResults, build, decodeAttitude, decodeCommandAck, decodeGlobalPositionInt, decodeGpsRawInt, decodeHeartbeat, decodeParamValue, decodeStatusText, decodeSysStatus, MAV_CMD, MAV_MODE_FLAG_CUSTOM_MODE_ENABLED, MavlinkEncoder, MavlinkParser, messageNames, MSG, ROVER_MODE_MANUAL, type Frame } from "./mavlink";
 import { SerialLink } from "./serial-link";
@@ -15,6 +15,11 @@ export type LogLine = { id: number; time: string; kind: LogKind; text: string };
 export type OutputPhase = "idle" | "sending" | "stopped" | "error";
 export type LinkPhase = "disconnected" | "opening" | "no-data" | "no-frames" | "waiting" | "heartbeat" | "lost" | "failed" | "port-lost";
 export type ArmPending = false | "arm" | "disarm";
+/**
+ * Whether the numbers on screen can be trusted. The in-browser controller is always "live". The daemon client goes
+ * "stale" when no state has arrived for 500 ms (daemon wedged) and "lost" when the socket is gone.
+ */
+export type Liveness = "live" | "stale" | "lost";
 export type Telemetry = { vehicle: string; mode: string; armed: boolean | null; gps: string; battery: string; speed: string; heading: string; last: string };
 export type BoatPosition = { lat: number; lon: number; /** degrees 0..360, null when unknown */ heading: number | null; fixType: number; satellites: number; time: number };
 export type TrailPoint = [number, number];
@@ -42,6 +47,8 @@ export type MissionState = {
   lastAck: CommandAck | null;
   /** why output cannot start right now, or null when it can */
   startBlockedReason: string | null;
+  /** age of the newest daemon state while it is not "live"; 0 otherwise */
+  liveness: Liveness; stateAgeMs: number;
 };
 
 /** Where controller samples come from. `GamepadSource` in lib/gamepad.ts is the browser implementation. */
@@ -54,7 +61,27 @@ export type MissionOptions = {
   /** lets tests inject a fake link; defaults to Web Serial */
   createLink?: (events: ConstructorParameters<typeof SerialLink>[0]) => SerialLink;
   serialAvailable?: () => boolean;
+  /** milliseconds on the same clock as `ControllerState.time`; defaults to performance.now(). Tests inject a fake. */
+  clock?: () => number;
+  /** hidden-tab and pagehide notifications; defaults to the browser's. Tests inject a fake. */
+  hostEvents?: HostEvents | null;
 };
+
+/** The page leaving the foreground. The in-browser backend cannot drive from a hidden tab (no animation frames, throttled timers). */
+export type HostEvents = { subscribe(listener: (event: "hidden" | "pagehide") => void): () => void };
+
+export function browserHostEvents(): HostEvents | null {
+  if (typeof document === "undefined" || typeof window === "undefined") return null;
+  return {
+    subscribe(listener) {
+      const onVisibility = () => { if (document.visibilityState === "hidden") listener("hidden"); };
+      const onPageHide = () => listener("pagehide");
+      document.addEventListener("visibilitychange", onVisibility);
+      window.addEventListener("pagehide", onPageHide);
+      return () => { document.removeEventListener("visibilitychange", onVisibility); window.removeEventListener("pagehide", onPageHide); };
+    },
+  };
+}
 
 // ---- constants ----------------------------------------------------------------------------------
 
@@ -94,6 +121,7 @@ export const initialMissionState: MissionState = {
   controller: noController, controllerLost: false,
   sending: false, outputPhase: "idle", pwm: neutralPwm, overridesSent: 0, heartbeatsSent: 0, banner: null,
   armPending: false, motorSpan: DEFAULT_MOTOR_SPAN, motorReverse: noMotorReverse, lastAck: null, startBlockedReason: "Connect to the Pixhawk first",
+  liveness: "live", stateAgeMs: 0,
 };
 
 // ---- controller ---------------------------------------------------------------------------------
@@ -119,12 +147,17 @@ export class MissionController {
   private logId = 0;
   private gps = { fixType: 0, satellites: 0 };
   private lastTrail: { lat: number; lon: number; time: number } | null = null;
-  private prevButtons = { a: false, b: false };
+  private readonly gestures = new PadGestures();
+  /** since when the sticks and triggers have rested (clock ms), or -1 while they are not */
+  private neutralSince = -1;
+  private readonly now: () => number;
   private started = false;
   private unsubscribeInput: (() => void) | null = null;
+  private unsubscribeHost: (() => void) | null = null;
+  private readonly panicListeners = new Set<() => void>();
   private timers: { loop?: ReturnType<typeof setInterval>; rudder?: ReturnType<typeof setInterval>; watchdog?: ReturnType<typeof setInterval>; lastMessage?: ReturnType<typeof setInterval>; stopped?: ReturnType<typeof setTimeout>; ack?: ReturnType<typeof setTimeout> } = {};
 
-  constructor(private readonly options: MissionOptions) {}
+  constructor(private readonly options: MissionOptions) { this.now = options.clock ?? (() => performance.now()); }
 
   // ---- store interface (useSyncExternalStore-compatible) -------------------------------------
   getState = (): MissionState => this.state;
@@ -132,7 +165,7 @@ export class MissionController {
 
   private set(patch: Partial<MissionState>): void {
     const next = { ...this.state, ...patch };
-    next.startBlockedReason = !next.connected ? "Connect to the Pixhawk first" : !next.controller.connected ? "Press any button on the Xbox controller first" : null;
+    next.startBlockedReason = this.startBlock(next);
     this.state = next;
     for (const listener of this.listeners) listener();
   }
@@ -149,6 +182,8 @@ export class MissionController {
       if (saved && typeof saved === "object") this.set({ motorReverse: { left: saved.left === true, right: saved.right === true } });
     } catch { /* storage unavailable or unreadable */ }
     this.unsubscribeInput = this.options.input.subscribe(c => this.onInput(c));
+    const host = this.options.hostEvents === undefined ? browserHostEvents() : this.options.hostEvents;
+    this.unsubscribeHost = host?.subscribe(event => this.onHostEvent(event)) ?? null;
     this.timers.watchdog = setInterval(() => this.watchdog(), 500);
     this.timers.lastMessage = setInterval(() => { if (this.state.telemetry.last !== this.lastMessage) this.set({ telemetry: { ...this.state.telemetry, last: this.lastMessage } }); }, LAST_MESSAGE_REFRESH_MS);
     // RCIN6Scaled follows RC6 even while disarmed, so hold only the rudder centred while the link is healthy and output is idle.
@@ -163,10 +198,14 @@ export class MissionController {
     if (!this.started) return;
     this.started = false;
     this.unsubscribeInput?.(); this.unsubscribeInput = null;
+    this.unsubscribeHost?.(); this.unsubscribeHost = null;
+    // Closing the page while sending must not leave the last stick values latched: neutral and disarm go out
+    // before the port closes. (The loop timer is cleared below; stopOutput does its own bookkeeping.)
+    const stopping = this.state.sending ? this.stopOutput("page closed", { disarm: true }) : Promise.resolve();
     for (const key of Object.keys(this.timers) as (keyof typeof this.timers)[]) { clearInterval(this.timers[key]); clearTimeout(this.timers[key]); }
     this.timers = {};
     clearTimeout(this.paramFlush); this.paramFlush = undefined;
-    void this.link?.disconnect();
+    void stopping.finally(() => this.link?.disconnect());
   }
 
   // ---- public commands -------------------------------------------------------------------------
@@ -237,8 +276,15 @@ export class MissionController {
 
   startOutput(): void {
     if (!this.link?.connected) { this.log("Connect to the Pixhawk before enabling control output.", "warn"); return; }
-    if (!this.options.input.latest().connected) { this.log("Controller not detected. Press any button on it first.", "warn"); return; }
+    const latest = this.options.input.latest();
+    if (!latest.connected) { this.log("Controller not detected. Press any button on it first.", "warn"); return; }
     if (this.state.sending) return;
+    // Neutral gate: held sticks must never go out in the first frame.
+    const stale = this.now() - latest.time > INPUT_STALE_MS;
+    if (stale || !isNeutral(latest) || this.neutralSince < 0 || this.now() - this.neutralSince < NEUTRAL_HOLD_MS) {
+      this.log(stale ? "Output not started: the controller input is stale." : "Output not started: center both sticks and release both triggers for a moment, then try again.", "warn");
+      return;
+    }
     clearTimeout(this.timers.stopped);
     this.set({ sending: true, outputPhase: "sending", overridesSent: 0, heartbeatsSent: 0, banner: null, controllerLost: false });
     this.log("Control output started: RC override at 20 Hz, GCS heartbeat at 1 Hz. Overrides lapse 1 s after the stream stops (RC_OVERRIDE_TIME).");
@@ -272,6 +318,8 @@ export class MissionController {
 
   /** Any COMMAND_LONG; the ACK shows up in `lastAck`. */
   async sendCommand(command: number, params: number[] = []): Promise<void> {
+    // DO_SET_SERVO drives a raw output (ESC calibration holds motors at 2000 µs): never while the boat is armed or its state is unknown.
+    if (command === MAV_CMD.DO_SET_SERVO && this.state.telemetry.armed !== false) { this.log("Refused set servo: the boat is armed or its armed state is unknown. Disarm first.", "error"); return; }
     try {
       await this.send(MSG.COMMAND_LONG, build.commandLong(TARGET_SYSTEM, TARGET_COMPONENT, command, params));
       this.log(`Sent ${commandName(command)}${params.length ? ` (${params.join(", ")})` : ""}`);
@@ -305,9 +353,13 @@ export class MissionController {
 
   /** Panic action (Esc): stop output and disarm; disarm alone when idle. */
   panic(): void {
+    for (const listener of this.panicListeners) listener();   // ESC calibration restores the motor functions
     if (this.state.sending) void this.stopOutput("Esc pressed", { disarm: true });
     else if (this.link?.connected) void this.disarm();
   }
+
+  /** Called on every panic (Esc), before anything else, so a running ESC calibration can put the motor outputs back. */
+  onPanic(listener: () => void): () => void { this.panicListeners.add(listener); return () => { this.panicListeners.delete(listener); }; }
 
   /** Keyboard controls for the dashboard. The page filters editable fields and key repeats. */
   handleShortcut(key: string): void {
@@ -342,9 +394,15 @@ export class MissionController {
         void this.stopOutput("controller disconnected", { disarm: true });
         return;
       }
+      // Input that stopped arriving (frozen pad, throttled or hidden tab) must not keep driving on its last values.
+      if (this.now() - c.time > INPUT_STALE_MS) {
+        this.set({ banner: "Controller input stalled: outputs set to neutral and disarm sent." });
+        void this.stopOutput("controller input stale", { disarm: true });
+        return;
+      }
       busy = true;
       try {
-        const now = performance.now();
+        const now = this.now();
         const command = applyMotorReverse(controllerToCommand(c), this.state.motorReverse);
         const pwm = commandToPwm({ left: reverse.left.apply(command.left, now), right: reverse.right.apply(command.right, now), rudder: command.rudder }, this.state.motorSpan);
         this.set({ pwm });
@@ -361,14 +419,32 @@ export class MissionController {
 
   // ---- input -------------------------------------------------------------------------------------
   private onInput(c: ControllerState): void {
+    const now = this.now();
+    const gesture = this.gestures.update(c, now);
     if (!c.connected && !this.state.controller.connected) return;
-    const pressedA = c.a && !this.prevButtons.a, pressedB = c.b && !this.prevButtons.b;
-    this.prevButtons = { a: c.a, b: c.b };
+    if (isNeutral(c)) { if (this.neutralSince < 0) this.neutralSince = now; } else this.neutralSince = -1;
     this.set({ controller: c, controllerLost: c.connected ? false : this.state.controllerLost });
-    // A = MANUAL + arm, B = disarm, whenever the link is up (not only while sending). Edge-triggered.
+    // Hold A (~0.7 s, never in the first second after the pad appears) = MANUAL + arm; B = disarm, instantly. Whenever the link is up.
     if (!this.state.connected || this.state.armPending) return;
-    if (pressedA) void this.arm();
-    else if (pressedB) void this.disarm();
+    if (gesture.disarm) void this.disarm();
+    else if (gesture.arm) void this.arm();
+  }
+
+  private onHostEvent(event: "hidden" | "pagehide"): void {
+    if (!this.state.sending) return;
+    const why = event === "hidden" ? "tab hidden" : "page closing";
+    this.set({ banner: `This tab ${event === "hidden" ? "was hidden" : "is closing"}: outputs set to neutral and disarm sent.` });
+    void this.stopOutput(why, { disarm: true });
+  }
+
+  /** Why output cannot start right now, or null when it can. Time-dependent, so also recomputed by the watchdog. */
+  private startBlock(s: MissionState): string | null {
+    if (!s.connected) return "Connect to the Pixhawk first";
+    if (!s.controller.connected) return "Press any button on the Xbox controller first";
+    const now = this.now();
+    if (now - s.controller.time > INPUT_STALE_MS) return "Controller input is stale";
+    if (this.neutralSince < 0 || now - this.neutralSince < NEUTRAL_HOLD_MS) return "Center the sticks and release the triggers first";
+    return null;
   }
 
   // ---- telemetry ---------------------------------------------------------------------------------
@@ -434,6 +510,7 @@ export class MissionController {
 
   /** Link watchdog: turns byte/frame/heartbeat timing into the phase shown in the status bar. */
   private watchdog(): void {
+    if (this.state.startBlockedReason !== this.startBlock(this.state)) this.set({});
     if (!this.link?.connected) return;
     const now = Date.now();
     void this.paramWatchdog(now);

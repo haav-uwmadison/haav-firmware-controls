@@ -12,6 +12,18 @@ export const REVERSE_PAUSE_MS = 500;
 export const PWM_NEUTRAL = 1500;
 export const PWM_SPAN = 500;
 
+// ---- safety gates (mirrored in daemon/src/core/boat_control.hpp) ---------------------------------
+/** Output may only start after the sticks and triggers have rested this long. */
+export const NEUTRAL_HOLD_MS = 300;
+/** A trigger counts as at rest below this (0..1). The sticks use DEADZONE. */
+export const TRIGGER_REST = 0.05;
+/** Every button is ignored this long after the controller appears, so the press that wakes it cannot arm. */
+export const PAD_WAKE_IGNORE_MS = 1000;
+/** Arming from the controller needs A held this long. B (disarm) is instant. */
+export const ARM_HOLD_MS = 700;
+/** A controller sample older than this is not trusted while sending (frozen input, hidden tab). */
+export const INPUT_STALE_MS = 250;
+
 export type BoatCommand = { left: number; right: number; rudder: number }; // each -1..1
 export type BoatPwm = { left: number; right: number; rudder: number };     // microseconds
 
@@ -32,6 +44,39 @@ const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v
 export function applyDeadzone(value: number): number {
   if (Math.abs(value) < DEADZONE) return 0;
   return (value - Math.sign(value) * DEADZONE) / (1 - DEADZONE);
+}
+
+/** True when both driving sticks are inside the deadzone and both triggers are at rest. lx/rx do not drive output and are ignored. */
+export function isNeutral(c: Pick<ControllerState, "connected" | "ly" | "ry" | "lt" | "rt">): boolean {
+  return c.connected && Math.abs(c.ly) < DEADZONE && Math.abs(c.ry) < DEADZONE && c.lt < TRIGGER_REST && c.rt < TRIGGER_REST;
+}
+
+/**
+ * Turns controller samples into "arm" / "disarm" requests. Buttons are ignored for PAD_WAKE_IGNORE_MS after the
+ * controller appears (the press that wakes it is not a command); after that, arming needs a fresh press of A held for
+ * ARM_HOLD_MS, so a button held through the window or a stray tap never arms. Disarm is the first sample of B.
+ */
+export class PadGestures {
+  private connected = false;
+  private appearedAt = 0;
+  private prevA = false;
+  private prevB = false;
+  private aSince = -1;
+  private aFired = false;
+
+  update(c: Pick<ControllerState, "connected" | "a" | "b">, now: number): { arm: boolean; disarm: boolean } {
+    const none = { arm: false, disarm: false };
+    if (!c.connected) { this.connected = false; this.prevA = this.prevB = false; this.aSince = -1; this.aFired = false; return none; }
+    if (!this.connected) { this.connected = true; this.appearedAt = now; }
+    if (now - this.appearedAt < PAD_WAKE_IGNORE_MS) { this.prevA = c.a; this.prevB = c.b; this.aSince = -1; this.aFired = false; return none; }
+    if (c.a && !this.prevA) { this.aSince = now; this.aFired = false; }
+    if (!c.a) { this.aSince = -1; this.aFired = false; }
+    const disarm = c.b && !this.prevB;
+    this.prevA = c.a; this.prevB = c.b;
+    let arm = false;
+    if (c.a && this.aSince >= 0 && !this.aFired && now - this.aSince >= ARM_HOLD_MS) { this.aFired = true; arm = true; }
+    return { arm, disarm };
+  }
 }
 
 /** Stick forward (+1 from useGamepad) drives its motor forward. */

@@ -83,3 +83,17 @@ endif()
 if(APPLE)
   target_link_libraries(mission_daemon PRIVATE "-framework IOKit" "-framework CoreFoundation")
 endif()
+
+# Safety-rule tests for the mission core: fake link, fake controller, fake clock; no hardware or network.
+#   cmake --build <build-dir> --target mission_safety_test && ctest --test-dir <build-dir> --output-on-failure
+enable_testing()
+add_executable(mission_safety_test tests/mission_safety_test.cpp src/core/boat_control.cpp src/core/mission.cpp)
+target_include_directories(mission_safety_test PRIVATE src ${mavlink_SOURCE_DIR})
+target_compile_definitions(mission_safety_test PRIVATE MAVLINK_NO_CONVERSION_HELPERS)
+if(MSVC)
+  target_compile_options(mission_safety_test PRIVATE /W3 /utf-8)
+  target_compile_definitions(mission_safety_test PRIVATE _CRT_SECURE_NO_WARNINGS NOMINMAX)
+else()
+  target_compile_options(mission_safety_test PRIVATE -Wall -Wextra -Wno-address-of-packed-member -Wno-unused-parameter)
+endif()
+add_test(NAME mission_safety COMMAND mission_safety_test)
