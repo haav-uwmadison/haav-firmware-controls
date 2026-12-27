@@ -1,6 +1,6 @@
-# Branch protection for `main` (decided, not yet applied)
+# Branch protection for `main` (applied)
 
-Merging to `main` deploys mission.haav.build, so `main` only changes through a pull request that passed CI. The team chose the settings below. **They are applied by an admin right after the pull request that adds `.github/workflows/ci.yml` is merged**: before that, `main` has no CI workflow to require, and requiring checks no pull request can produce would block every merge. Until then `main` is unprotected.
+Merging to `main` deploys mission.haav.build, so `main` only changes through a pull request that passed CI. The settings below were applied on 2026-12-27, right after the pull request that added `.github/workflows/ci.yml` (#15) was merged and deployed. `ci.yml` runs on pull requests only, never on pushes to `main`, so GitHub learns the check names from pull-request runs.
 
 ## What is enforced
 
@@ -13,7 +13,7 @@ Merging to `main` deploys mission.haav.build, so `main` only changes through a p
 | Require branches to be up to date before merging | on |
 | Block force pushes | on |
 | Block deletion of `main` | on |
-| Applies to admins too | on (see "Emergencies") |
+| Applies to admins too (enforce admins) | **on, and it stays on** (see "Emergencies") |
 
 No approval is required, so anyone with write access can merge their own pull request once the checks pass. The pull request and the checks are the gate; review is by choice.
 
@@ -31,9 +31,9 @@ Job names from `.github/workflows/ci.yml`, exactly as GitHub shows them:
 - `Preview deploy` needs the Cloudflare secrets and is skipped for pull requests from forks.
 - The `Build mission_daemon` jobs (`Linux x64`, `macOS (Apple Silicon)`, `Windows x64`) are a separate workflow that builds release binaries only when `daemon/**` changes, so they cannot be required.
 
-## Applying it
+## How it was applied, and how to check or redo it
 
-An admin, right after `ci.yml` is on `main`. (`ci.yml` runs on pull requests, not on pushes to `main`, so GitHub learns the check names from pull-request runs; the PR that adds it has already produced them.)
+Applied with the command below (an admin can re-run it to restore the settings if someone changes them):
 
 ```sh
 gh api -X PUT repos/haav-uwmadison/haav-firmware-controls/branches/main/protection --input - <<'JSON'
@@ -48,13 +48,13 @@ gh api -X PUT repos/haav-uwmadison/haav-firmware-controls/branches/main/protecti
 JSON
 ```
 
-Or in the web UI: **Settings → Branches → Add rule** for `main` with the table above. Check the result with `gh api repos/haav-uwmadison/haav-firmware-controls/branches/main/protection`.
+Read it back with `gh api repos/haav-uwmadison/haav-firmware-controls/branches/main/protection`. Expect the three check names, `strict: true`, `enforce_admins.enabled: true`, 0 required approvals, force pushes and deletions off. The same settings are in **Settings → Branches** for `main`.
 
-Verify after applying: a direct `git push origin main` is rejected, a force push is rejected, and a pull request cannot be merged until the three checks pass and the branch is up to date.
+Behaviour: a direct `git push origin main` is rejected, a force push is rejected, and a pull request cannot be merged until the three checks pass and the branch is up to date.
 
 ## Emergencies
 
-"Applies to admins too" means nobody can push straight to `main`, including admins. If CI itself is broken and a fix must go in, an admin can untick "Do not allow bypassing" (or remove the rule) for the length of the merge and put it back. To undo a bad deploy without touching `main`, use `rollback.md` (Cloudflare dashboard rollback).
+Enforce admins is on and is meant to stay on: nobody can push straight to `main`, including admins, and every change goes through a pull request with passing checks. If CI itself is broken, fix CI in a pull request; if the required checks cannot run at all (for example GitHub Actions is down), that is a decision for the team to make deliberately, not a standing bypass. To undo a bad deploy without touching `main`, use `rollback.md` (Cloudflare dashboard rollback).
 
 ## CODEOWNERS (not added)
 
