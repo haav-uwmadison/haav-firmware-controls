@@ -144,7 +144,7 @@ void testArmGesture() {
 }
 
 void testWindowRestartsAndDisarm() {
-  std::printf("D10: the window restarts when the pad reappears; B is ignored inside it and instant after it\n");
+  std::printf("D10: the window restarts when the pad reappears; B is instant inside it and after it\n");
   Rig r; settle(r);
   r.set(Controller{}); r.run(100);                                   // pad unplugged
   Controller back = connectedPad(); back.a = true; r.set(back); r.run(1500);
@@ -152,11 +152,25 @@ void testWindowRestartsAndDisarm() {
 
   Rig q;
   q.set(connectedPad()); q.run(200);
-  Controller b = connectedPad(); b.b = true; q.set(b); q.run(50); q.set(connectedPad()); q.run(1000);
-  CHECK(q.commands(MAV_CMD_COMPONENT_ARM_DISARM) == 0);
-  q.set(b); q.run(10);
-  CHECK(q.commands(MAV_CMD_COMPONENT_ARM_DISARM) == 1);
+  Controller b = connectedPad(); b.b = true; q.set(b); q.run(50); q.set(connectedPad()); q.run(2200);                  // past the window and the 2 s wait for the disarm ACK
+  CHECK(q.commands(MAV_CMD_COMPONENT_ARM_DISARM) == 1);                 // B inside the window disarmed at once
   CHECK(q.lastParam1(MAV_CMD_COMPONENT_ARM_DISARM) == 0);
+  q.set(b); q.run(10);
+  CHECK(q.commands(MAV_CMD_COMPONENT_ARM_DISARM) == 2);                 // and after it
+  CHECK(q.lastParam1(MAV_CMD_COMPONENT_ARM_DISARM) == 0);
+}
+
+void testBDisarmsOnReconnectWhileArmed() {
+  std::printf("D10: pad reconnects while the boat is armed: B disarms at once, A still cannot arm\n");
+  Rig r; settle(r);
+  r.heartbeat(true);
+  r.set(Controller{}); r.run(100);                                       // Bluetooth drop
+  Controller a = connectedPad(); a.a = true; r.set(a); r.run(300);       // back, operator still pressing A
+  CHECK(r.commands(MAV_CMD_COMPONENT_ARM_DISARM) == 0);
+  Controller b = connectedPad(); b.b = true; r.set(b); r.run(10);
+  CHECK(r.commands(MAV_CMD_COMPONENT_ARM_DISARM) == 1);
+  CHECK(r.lastParam1(MAV_CMD_COMPONENT_ARM_DISARM) == 0);
+  CHECK(r.commands(MAV_CMD_DO_SET_MODE) == 0);
 }
 
 void testControllerLostStillStopsAndDisarms() {
@@ -198,6 +212,7 @@ int main() {
   testWakeUpPressNeverArms();
   testArmGesture();
   testWindowRestartsAndDisarm();
+  testBDisarmsOnReconnectWhileArmed();
   testControllerLostStillStopsAndDisarms();
   testSetServoInterlock();
   std::printf("%d checks, %d failed\n", checks, failures);

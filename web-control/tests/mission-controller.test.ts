@@ -169,16 +169,33 @@ test("D10: the window restarts when the controller reappears", async () => {
   assert.equal(armCommands(h).length, 0);
 });
 
-test("D10: B inside the first second is ignored, B afterwards is instant", async () => {
+test("D10: B disarms instantly, including in the first second after the pad appears", async () => {
   h = await makeHarness();
   h.pad({ connected: true });
   await h.advance(200);
-  h.pad({ b: true }); await h.advance(50); h.pad({ b: false });
-  assert.equal(armCommands(h).length, 0);
-  await h.advance(1000);
+  h.pad({ b: true }); await h.advance(20); h.pad({ b: false });
+  assert.equal(armCommands(h).length, 1, "disarm inside the window");
+  assert.equal(armCommands(h)[0].params?.[0], 0);
+  await h.advance(2200);                             // past the window and the 2 s wait for the disarm ACK
   h.pad({ b: true });
   await h.advance(20);
+  assert.equal(armCommands(h).length, 2, "and after it");
+});
+
+test("D10: the controller reconnects while the boat is armed: B disarms at once, A still cannot arm or re-arm", async () => {
+  h = await makeHarness();
+  await h.settledPad();
+  h.heartbeat(true);
+  h.pad({ connected: false });                       // Bluetooth drop
+  await h.advance(100);
+  h.pad({ connected: true, a: true });               // it comes back; the operator is still pressing A
+  await h.advance(300);
+  assert.equal(armCommands(h).length, 0, "A ignored in the window");
+  h.pad({ a: false, b: true });
+  await h.advance(20);
   assert.equal(armCommands(h).length, 1);
+  assert.equal(armCommands(h)[0].params?.[0], 0, "disarm");
+  assert.equal(modeCommands(h).length, 0, "no set-mode / arm");
 });
 
 // ---- D3 / D12: in-browser fallback protections --------------------------------------------------------

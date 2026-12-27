@@ -152,9 +152,10 @@ Arming and output rules (the in-browser controller follows the same ones):
 
 - **Output starts only from rest.** Both driving sticks must be inside the deadzone and both triggers
   released for 300 ms, or the start is refused.
-- **Deliberate arming.** Every controller button is ignored for 1 s after the controller appears, so the
-  press that wakes it never arms. After that, arming needs a fresh press of **A** held for 0.7 s. **B**
-  (disarm) and Esc are instant.
+- **Deliberate arming.** **A** is ignored for 1 s after the controller appears, so the press that
+  wakes it never arms. After that, arming needs a fresh press of **A** held for 0.7 s. **B** (disarm) and
+  Esc are always instant, including in that first second: a controller can reconnect while the boat is
+  armed, and disarming only makes things safer.
 - **No servo writes while armed.** `MAV_CMD_DO_SET_SERVO` (used by ESC calibration to hold the motor
   outputs) is refused while the boat is armed or its armed state is unknown.
 

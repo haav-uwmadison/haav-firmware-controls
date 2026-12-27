@@ -26,7 +26,7 @@ test("isNeutral: deadzone on the driving sticks, rest on both triggers, lx/rx do
   assert.equal(isNeutral({ ...rest, connected: false }), false);
 });
 
-test("PadGestures: ignores everything for 1 s, then needs A held 0.7 s from a fresh press; B is instant", () => {
+test("PadGestures: ignores A for 1 s, then needs A held 0.7 s from a fresh press; B is instant", () => {
   const g = new PadGestures();
   const press = { connected: true, a: true, b: false };
   const idle = { connected: true, a: false, b: false };
@@ -41,13 +41,30 @@ test("PadGestures: ignores everything for 1 s, then needs A held 0.7 s from a fr
   assert.deepEqual(g.update({ connected: true, a: false, b: true }, 6620), { arm: false, disarm: false });
 });
 
-test("PadGestures: the window starts again when the pad reappears", () => {
+test("PadGestures: the window starts again when the pad reappears, for A only", () => {
   const g = new PadGestures();
   g.update({ connected: true, a: false, b: false }, 0);
   g.update({ connected: false, a: false, b: false }, 2000);
-  assert.deepEqual(g.update({ connected: true, a: false, b: true }, 2100), { arm: false, disarm: false });
-  g.update({ connected: true, a: false, b: false }, 3200);
-  assert.deepEqual(g.update({ connected: true, a: false, b: true }, 3300), { arm: false, disarm: true });
+  assert.deepEqual(g.update({ connected: true, a: true, b: false }, 2100), { arm: false, disarm: false });
+  assert.deepEqual(g.update({ connected: true, a: true, b: false }, 3000), { arm: false, disarm: false }, "A held inside and past the window never arms");
+});
+
+test("PadGestures: B always disarms, even in the first second after the pad appears, once per press", () => {
+  const g = new PadGestures();
+  const b = { connected: true, a: false, b: true };
+  const idle = { connected: true, a: false, b: false };
+  assert.deepEqual(g.update(b, 0), { arm: false, disarm: true }, "B as the very first sample (the wake-up press)");
+  assert.deepEqual(g.update(b, 20), { arm: false, disarm: false }, "held B does not repeat");
+  g.update(idle, 40);
+  assert.deepEqual(g.update(b, 200), { arm: false, disarm: true }, "a second press inside the window");
+  g.update(idle, 300);
+  // A together with B inside the window: B disarms, A still does nothing
+  assert.deepEqual(g.update({ connected: true, a: true, b: true }, 500), { arm: false, disarm: true });
+  assert.deepEqual(g.update({ connected: true, a: true, b: false }, 1200), { arm: false, disarm: false });
+  // and after a reconnect the window applies again, but B still works
+  g.update({ connected: false, a: false, b: false }, 3000);
+  assert.deepEqual(g.update(idle, 3100), { arm: false, disarm: false });
+  assert.deepEqual(g.update(b, 3200), { arm: false, disarm: true });
 });
 
 test("checklist hints say what the operator now has to do", () => {

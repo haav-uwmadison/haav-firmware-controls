@@ -17,7 +17,7 @@ export const PWM_SPAN = 500;
 export const NEUTRAL_HOLD_MS = 300;
 /** A trigger counts as at rest below this (0..1). The sticks use DEADZONE. */
 export const TRIGGER_REST = 0.05;
-/** Every button is ignored this long after the controller appears, so the press that wakes it cannot arm. */
+/** A and every other button that could start motion are ignored this long after the controller appears, so the press that wakes it cannot arm. B (disarm) is never ignored. */
 export const PAD_WAKE_IGNORE_MS = 1000;
 /** Arming from the controller needs A held this long. B (disarm) is instant. */
 export const ARM_HOLD_MS = 700;
@@ -52,9 +52,10 @@ export function isNeutral(c: Pick<ControllerState, "connected" | "ly" | "ry" | "
 }
 
 /**
- * Turns controller samples into "arm" / "disarm" requests. Buttons are ignored for PAD_WAKE_IGNORE_MS after the
- * controller appears (the press that wakes it is not a command); after that, arming needs a fresh press of A held for
- * ARM_HOLD_MS, so a button held through the window or a stray tap never arms. Disarm is the first sample of B.
+ * Turns controller samples into "arm" / "disarm" requests. A is ignored for PAD_WAKE_IGNORE_MS after the controller
+ * appears (the press that wakes it is not a command); after that, arming needs a fresh press of A held for
+ * ARM_HOLD_MS, so a button held through the window or a stray tap never arms. Disarm is the first sample of B, always,
+ * even inside the window: a controller can reconnect while the boat is armed, and disarming only makes things safer.
  */
 export class PadGestures {
   private connected = false;
@@ -68,11 +69,12 @@ export class PadGestures {
     const none = { arm: false, disarm: false };
     if (!c.connected) { this.connected = false; this.prevA = this.prevB = false; this.aSince = -1; this.aFired = false; return none; }
     if (!this.connected) { this.connected = true; this.appearedAt = now; }
-    if (now - this.appearedAt < PAD_WAKE_IGNORE_MS) { this.prevA = c.a; this.prevB = c.b; this.aSince = -1; this.aFired = false; return none; }
+    const disarm = c.b && !this.prevB;
+    this.prevB = c.b;
+    if (now - this.appearedAt < PAD_WAKE_IGNORE_MS) { this.prevA = c.a; this.aSince = -1; this.aFired = false; return { arm: false, disarm }; }
     if (c.a && !this.prevA) { this.aSince = now; this.aFired = false; }
     if (!c.a) { this.aSince = -1; this.aFired = false; }
-    const disarm = c.b && !this.prevB;
-    this.prevA = c.a; this.prevB = c.b;
+    this.prevA = c.a;
     let arm = false;
     if (c.a && this.aSince >= 0 && !this.aFired && now - this.aSince >= ARM_HOLD_MS) { this.aFired = true; arm = true; }
     return { arm, disarm };
