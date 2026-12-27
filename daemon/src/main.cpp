@@ -31,6 +31,10 @@ using namespace boat;
 namespace {
 
 constexpr const char* VERSION = "0.1.0";
+// Version of the WebSocket protocol (the messages and commands in web-control/lib/daemon-client.ts). Sent as
+// `proto` in the hello message; the page refuses to start output when its own PROTOCOL_VERSION differs.
+// Bump both together whenever a message or command changes in a way the other side cannot ignore.
+constexpr int PROTOCOL_VERSION = 1;
 constexpr int DEFAULT_WS_PORT = 8765;
 constexpr uint32_t STATE_BROADCAST_MS = 33;   // 30 Hz is plenty for the gauges and graphs
 volatile std::sig_atomic_t shutdownSignal = 0;
@@ -179,7 +183,7 @@ int main(int argc, char** argv) {
 
   platform::WsServer ws(opt.wsPort, [&] {
     json hello = stateJson(mission, gamepad.name());
-    hello["type"] = "hello"; hello["version"] = VERSION;
+    hello["type"] = "hello"; hello["version"] = VERSION; hello["proto"] = PROTOCOL_VERSION;
     hello["logs"] = json::array(); for (const auto& l : mission.logs()) hello["logs"].push_back(toJson(l));
     hello["trail"] = json::array(); for (const auto& t : mission.state().trail) hello["trail"].push_back({t.lat, t.lon});
     hello["params"] = paramsJson(mission.params());

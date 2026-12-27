@@ -1,0 +1,140 @@
+name: CI
+
+# Runs on every pull request: the web checks and the daemon build and tests, plus a preview deploy of the dashboard.
+# There are no path filters on purpose: a check that is skipped on some PRs cannot be made a required status check.
+# Merging to main is what deploys the site (deploy-mission.yml), which repeats the web checks as its own gate.
+#
+# Job names (these are what branch protection lists as required checks, see docs/branch-protection.md):
+#   Required: Web checks · Daemon (Linux x64) · Daemon (Windows x64)
+#   Runs but is not required (its runner queue stalls for 15+ minutes): Daemon (macOS Apple Silicon)
+#   Informational: Preview deploy
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  web:
+    name: Web checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web-control
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web-control/package-lock.json
+
+      - name: Install
+        run: npm ci
+
+      - name: Typecheck
+        run: npx tsc --noEmit -p .
+
+      - name: Lint
+        run: npx eslint app lib components tests
+
+      - name: Unit tests
+        run: npm test
+
+      - name: Build static export
+        run: npm run build:export
+
+      - name: Check the generated headers
+        run: npm run check:export
+
+      - name: Keep the export for the preview deploy
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: mission-export
+          path: web-control/.next-export
+          include-hidden-files: true   # the export folder is called .next-export, and a dot-folder is skipped otherwise
+          retention-days: 3
+          if-no-files-found: error
+
+  daemon:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, name: Daemon (Linux x64) }
+          - { os: macos-latest, name: Daemon (macOS Apple Silicon) }
+          - { os: windows-latest, name: Daemon (Windows x64) }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install SDL2 (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libsdl2-dev ninja-build
+
+      - name: Install SDL2 (macOS)
+        if: runner.os == 'macOS'
+        run: brew install sdl2 ninja
+
+      - name: Configure
+        working-directory: daemon
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release ${{ runner.os != 'Windows' && '-G Ninja' || '' }}
+
+      - name: Build
+        working-directory: daemon
+        run: cmake --build build --parallel --config Release
+
+      # Mission core, boat control, WebSocket server, and (not on Windows) the daemon end to end in --sim mode.
+      # Never opens a serial port. Tests labelled "slow" (the stalled-client probe) are opt-in and not run here.
+      - name: Test
+        working-directory: daemon
+        run: ctest --test-dir build --build-config Release --output-on-failure --timeout 120 -LE slow
+
+  preview:
+    name: Preview deploy
+    needs: web
+    # Pull requests from this repository only: a fork's PR gets no secrets, and a PR must not be able to read them from a fork.
+    if: github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: mission-export
+          path: export
+
+      # Cloudflare Pages treats every branch other than the production branch (main) as a preview, served at
+      # https://<branch>.haav-mission-control.pages.dev. "pr-<number>" keeps one stable URL per pull request.
+      - name: Deploy preview to Cloudflare Pages
+        id: deploy
+        uses: cloudflare/wrangler-action@9acf94ace14e7dc412b076f2c5c20b8ce93c79cd # v3
+        with:
+          apiToken: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          accountId: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          command: pages deploy export --project-name haav-mission-control --branch pr-${{ github.event.pull_request.number }} --commit-hash ${{ github.event.pull_request.head.sha }} --commit-dirty=true
+
+      - name: Link the preview from the pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_URL: ${{ steps.deploy.outputs.deployment-url }}
+          ALIAS_URL: https://pr-${{ github.event.pull_request.number }}.haav-mission-control.pages.dev
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          gh pr comment "$PR" --repo "$GITHUB_REPOSITORY" --edit-last --create-if-none --body "**Mission preview** for \`${SHA::7}\`: ${ALIAS_URL} (this commit: ${PREVIEW_URL})
+
+          The preview is the dashboard only. It talks to a mission_daemon on your own laptop, as the real site does. Do not use it to drive a boat before the PR is reviewed."

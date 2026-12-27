@@ -14,9 +14,11 @@ if(POLICY CMP0135)
 endif()
 
 # MAVLink headers: the same library the ESP32 firmware in ../haav-model uses.
+# Pinned to a commit so builds are reproducible (it was `master`). To update: pick a commit of
+# mavlink/c_library_v2, change the hash, rebuild, run ctest, and re-check web-control/lib/mavlink-crc.ts.
 FetchContent_Declare(mavlink
   GIT_REPOSITORY https://github.com/mavlink/c_library_v2.git
-  GIT_TAG        master
+  GIT_TAG        17d42c31e8ca30a9e6dd85a8393953878f414bf3
   GIT_SHALLOW    TRUE)
 FetchContent_MakeAvailable(mavlink)   # header-only, no CMakeLists: this only downloads it
 
@@ -97,3 +99,9 @@ else()
   target_compile_options(mission_safety_test PRIVATE -Wall -Wextra -Wno-address-of-packed-member -Wno-unused-parameter)
 endif()
 add_test(NAME mission_safety COMMAND mission_safety_test)
+
+# More tests (mission, boat_control, ws_server, end-to-end with --sim): `cmake -S daemon -B build && cmake --build build && ctest --test-dir build --output-on-failure`
+include(CTest)
+if(BUILD_TESTING)
+  add_subdirectory(tests)
+endif()

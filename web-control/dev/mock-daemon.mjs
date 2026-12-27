@@ -12,6 +12,7 @@
 // Scenario control (plain HTTP on the same port):
 //   GET /scenario/<idle|connected|ready|driving|failsafe|link-lost|gps>   jump to a state
 //   GET /flag/gps/1                   give the boat a GPS fix and a trail
+//   GET /flag/proto/<n|none>          what protocol version the hello announces (default 1 = matches the page); anything else makes the page refuse to start output
 //   GET /flag/controller/<0|1>        plug / unplug the (fake) Xbox controller; unplugging while sending is the failsafe
 //   GET /flag/freeze/<0|1>             stop (1) or resume (0) the 30 Hz state stream while keeping sockets open: a wedged daemon
 //   GET /flag/kick                     close every dashboard socket (the daemon "crashes"; the dashboard may reconnect at once)
@@ -94,7 +95,9 @@ const push = patch => {
   S = { ...S, ...patch };
   S.startBlockedReason = !S.connected ? "Connect to the Pixhawk first" : !S.controller.connected ? "Press any button on the Xbox controller first" : null;
 };
-const hello = () => ({ type: "hello", ...wire(), logs, trail, params, version: "mock" });
+// proto = the protocol version the page expects (lib/daemon-client.ts PROTOCOL_VERSION); GET /flag/proto/<n|none> changes what the mock announces.
+let proto = 1;
+const hello = () => ({ type: "hello", ...wire(), logs, trail, params, version: "mock", ...(proto === null ? {} : { proto }) });
 
 const applyDeadzone = v => (Math.abs(v) < 0.1 ? 0 : (v - Math.sign(v) * 0.1) / 0.9);
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -256,7 +259,8 @@ const server = createServer((req, res) => {
   if (parts[0] === "flag" && parts[1] === "controller") { plugController(parts[2] === "1"); return reply({ ok: true }); }
   if (parts[0] === "flag" && parts[1] === "freeze") { frozen = parts[2] === "1"; return reply({ ok: true, frozen }); }
   if (parts[0] === "flag" && parts[1] === "kick") { for (const c of clients) c.destroy(); clients.clear(); return reply({ ok: true }); }
-  if (parts[0] === "flag" && parts[1] === "gps") { addGps(); broadcast({ type: "hello", ...wire(), logs, trail, params, version: "mock" }); return reply({ ok: true }); }
+  if (parts[0] === "flag" && parts[1] === "proto") { proto = parts[2] === "none" ? null : Number(parts[2]); broadcast(hello()); return reply({ ok: true, proto }); }
+  if (parts[0] === "flag" && parts[1] === "gps") { addGps(); broadcast(hello()); return reply({ ok: true }); }
   reply("HAAV mission mock daemon (dev only)\n", "text/plain");
 });
 server.on("upgrade", (req, socket) => {
