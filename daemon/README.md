@@ -131,6 +131,22 @@ with `--ws <port>` and open the dashboard as `https://mission.haav.build/?ws=<po
 --list-ports              list serial candidates and exit
 ```
 
+## Tests
+
+```sh
+cmake -S daemon -B daemon/build -DCMAKE_BUILD_TYPE=Release
+cmake --build daemon/build --parallel
+ctest --test-dir daemon/build --output-on-failure        # add `--build-config Release` on Windows
+```
+
+No serial port, controller or network beyond loopback is used. `mission_safety` (the arming and output rules), `boat_control`, `mission` (link phases, loop, failsafes, telemetry, parameters, against `SimVehicle`) and `ws_server` (the origin checks over a real loopback socket) run everywhere; `daemon_e2e` starts the built daemon with `--sim` and talks to it over a WebSocket (not on Windows). A test that asserts a safe behaviour the daemon does not have yet is a `KNOWN_GAP`: it is reported, and does not fail the run. `-DHAAV_SLOW_TESTS=ON` also registers a 20 second probe for a stalled WebSocket client. Shared helpers: `tests/mission_rig.hpp` (fake clock and link around `Mission`), `tests/test_util.hpp`.
+
+The MAVLink headers are fetched at configure time, pinned to a commit in `CMakeLists.txt` (`GIT_TAG`) so a change on the upstream master cannot break or alter a build. To update: pick a commit of `mavlink/c_library_v2`, change the hash, build, run the tests.
+
+## Protocol version
+
+`hello` (the first WebSocket message) includes `proto`, the integer `PROTOCOL_VERSION` in `src/main.cpp`. The dashboard refuses to start output if it differs from its own (`web-control/lib/daemon-client.ts`). Bump both when a message or command changes in a way the other side cannot ignore.
+
 ## Layout
 
 | Path | Role |
